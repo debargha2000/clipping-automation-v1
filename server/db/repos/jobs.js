@@ -1,0 +1,161 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import { withTransaction } from '../connection.js';
+import { PIPELINE_STAGE_DEFS } from '../constants.js';
+import { serializeClip, serializeJob, serializeStage, serializeTranscriptSegment } from '../serializers.js';
+
+const JOB_PATCHABLE_COLUMNS = new Set([
+  'source_type', 'stream_url', 'source_path', 'source_key', 'title', 'preset', 'reframe_mode',
+  'discovery_mode', 'render_policy', 'render_top_n', 'min_score',
+  'hermes_reasoning', 'subtitle_style', 'show_hook_banner',
+  'target_count', 'status', 'current_stage', 'error_message', 'duration_sec',
+  'video_width', 'video_height', 'clips_generated',
+]);
+
+const STAGE_PATCHABLE_COLUMNS = new Set(['status', 'error', 'note', 'started_at', 'finished_at']);
+
+export function createJobRecord(db, {
+  source_type,
+  stream_url,
+  source_path,
+  source_key = null,
+  title,
+  preset,
+  reframe_mode,
+  discovery_mode = 'fixed',
+  render_policy = 'top_n',
+  render_top_n = 6,
+  min_score = 55,
+  hermes_reasoning = 'medium',
+  subtitle_style = 'karaoke',
+  show_hook_banner = true,
+  target_count,
+}) {
+  const id = crypto.randomUUID();
+  const now = new Date().toISOString();
+  const mode = discovery_mode === 'all_best' ? 'all_best' : 'fixed';
+  const policy = ['top_n', 'on_demand', 'all'].includes(render_policy) ? render_policy : 'top_n';
+  const topN = Math.max(0, Math.min(50, parseInt(render_top_n ?? 6, 10) || 0));
+  const minScore = Math.max(1, Math.min(95, parseInt(min_score ?? 55, 10) || 55));
+  const reasoning = ['low', 'medium', 'high'].includes(hermes_reasoning) ? hermes_reasoning : 'medium';
+  const subStyle = ['karaoke', 'bold', 'clean'].includes(subtitle_style) ? subtitle_style : 'karaoke';
+  const hookFlag = show_hook_banner === false ? 0 : 1;
+  const count = Math.max(1, Math.min(200, parseInt(target_count || 6, 10)));
+
+  db.prepare(`
+    INSERT INTO jobs (
+      id, source_type, stream_url, source_path, source_key, title, preset, reframe_mode,
+      discovery_mode, render_policy, render_top_n, min_score,
+      hermes_reasoning, subtitle_style, show_hook_banner,
+      target_count, status, current_stage, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 'ingest', ?, ?)
+  `).run(
+    id,
+    source_type || 'url',
+    stream_url,
+    source_path || null,
+    source_key || null,
+    title || 'Untitled stream',
+    preset || 'gaming',
+    reframe_mode || 'blur_fit',
+    mode,
+    policy,
+    topN,
+    minScore,
+    reasoning,
+    subStyle,
+    hookFlag,
+    count,
+    now,
+    now
+  );
+
+  const insertStage = db.prepare(`
+    INSERT INTO pipeline_stages (id, job_id, position, key, label, requires_worker, note, status)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 'queued')
+  `);
+  PIPELINE_STAGE_DEFS.forEach((s, idx) => {
+    insertStage.run(crypto.randomUUID(), id, idx, s.key, s.label, s.requires_worker ? 1 : 0, s.note);
+  });
+
+  return getJobBundle(db, id);
+}
+
+export function getJobBundle(db, id, { includeWords = true } = {}) {
+  const job = serializeJob(db.prepare('SELECT * FROM jobs WHERE id = ?').get(id));
+  if (!job) return null;
+  const stages = db.prepare('SELECT * FROM pipeline_stages WHERE job_id = ? ORDER BY position ASC').all(id).map(serializeStage);
+  const clips = db.prepare('SELECT * FROM clips WHERE job_id = ? ORDER BY score DESC, start_sec ASC').all(id).map(serializeClip);
+  const transcript = db.prepare('SELECT * FROM transcript_segments WHERE job_id = ? ORDER BY idx ASC').all(id).map(r => serializeTranscriptSegment(r, { includeWords }));
+  const hermesRuns = db.prepare('SELECT * FROM hermes_runs WHERE job_id = ? ORDER BY created_at DESC LIMIT 10').all(id);
+  return { job, stages, clips, transcript, hermesRuns };
+}
+
+export function listJobs(db) {
+  return db.prepare('SELECT * FROM jobs ORDER BY created_at DESC').all().map(serializeJob);
+}
+
+export function updateStage(db, jobId, key, patch) {
+  const fields = [];
+  const vals = [];
+  for (const [k, v] of Object.entries(patch)) {
+    if (!STAGE_PATCHABLE_COLUMNS.has(k)) throw new Error(`updateStage: column not allowed: ${k}`);
+    fields.push(`${k} = ?`);
+    vals.push(v);
+  }
+  if (fields.length === 0) return;
+  vals.push(jobId, key);
+  db.prepare(`UPDATE pipeline_stages SET ${fields.join(', ')} WHERE job_id = ? AND key = ?`).run(...vals);
+}
+
+export function updateJob(db, jobId, patch) {
+  const fields = [];
+  const vals = [];
+  for (const [k, v] of Object.entries(patch)) {
+    if (!JOB_PATCHABLE_COLUMNS.has(k)) throw new Error(`updateJob: column not allowed: ${k}`);
+    fields.push(`${k} = ?`);
+    vals.push(v);
+  }
+  fields.push('updated_at = ?');
+  vals.push(new Date().toISOString());
+  vals.push(jobId);
+  db.prepare(`UPDATE jobs SET ${fields.join(', ')} WHERE id = ?`).run(...vals);
+}
+
+export function replaceTranscript(db, jobId, segments) {
+  withTransaction(db, () => {
+    db.prepare('DELETE FROM transcript_segments WHERE job_id = ?').run(jobId);
+    const stmt = db.prepare(`
+      INSERT INTO transcript_segments (id, job_id, idx, start_sec, end_sec, text, words_json)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `);
+    segments.forEach((s, idx) => {
+      stmt.run(
+        crypto.randomUUID(),
+        jobId,
+        idx,
+        Number(s.start ?? s.start_sec ?? 0),
+        Number(s.end ?? s.end_sec ?? 0),
+        String(s.text || '').trim(),
+        JSON.stringify(s.words || [])
+      );
+    });
+  });
+}
+
+export function findReusableSourceJob(db, sourceKey, excludeJobId = null) {
+  if (!sourceKey) return null;
+  const rows = db.prepare(`
+    SELECT j.*, (SELECT COUNT(*) FROM transcript_segments ts WHERE ts.job_id = j.id) AS seg_count
+    FROM jobs j
+    WHERE j.source_key = ? AND j.source_path IS NOT NULL
+    ORDER BY j.created_at DESC
+  `).all(sourceKey);
+  for (const r of rows) {
+    if (excludeJobId && r.id === excludeJobId) continue;
+    if (r.source_path && fs.existsSync(r.source_path)) {
+      return { ...serializeJob(r), seg_count: Number(r.seg_count || 0) };
+    }
+  }
+  return null;
+}

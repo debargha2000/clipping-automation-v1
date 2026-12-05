@@ -1,0 +1,81 @@
+import './paths.js';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DEFAULT_ROOT = path.resolve(__dirname, '..');
+const VALID_REASONINGS = new Set(['low', 'medium', 'high']);
+const DEFAULT_MAX_UPLOAD_BYTES = 4 * 1024 * 1024 * 1024;
+
+function readStr(env, key, fallback = '') {
+  const val = env[key];
+  if (val === undefined || val === null) return fallback;
+  const trimmed = String(val).trim();
+  return trimmed || fallback;
+}
+
+function readOptionalStr(env, key) {
+  const val = env[key];
+  if (val === undefined || val === null) return null;
+  const trimmed = String(val).trim();
+  return trimmed || null;
+}
+
+function readInt(env, key, fallback, { min = 0, max = Number.MAX_SAFE_INTEGER } = {}) {
+  const raw = env[key];
+  if (raw === undefined || raw === null || String(raw).trim() === '') return fallback;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) return fallback;
+  const clamped = Math.trunc(parsed);
+  if (clamped < min || clamped > max) return fallback;
+  return clamped;
+}
+
+function readBool(env, key, fallback = false) {
+  const raw = String(env[key] ?? '').trim().toLowerCase();
+  if (!raw) return fallback;
+  if (raw === '1' || raw === 'true' || raw === 'yes') return true;
+  if (raw === '0' || raw === 'false' || raw === 'no') return false;
+  return fallback;
+}
+
+function readReasoning(env, key, fallback = 'medium') {
+  const val = readStr(env, key, fallback).toLowerCase();
+  return VALID_REASONINGS.has(val) ? val : fallback;
+}
+
+/**
+ * Reads and validates runtime configuration from environment variables.
+ * Evaluates dynamically against `env` so test suites can override process.env safely.
+ */
+export function getConfig(env = process.env) {
+  const dataDir = path.resolve(readStr(env, 'CLIPSMITH_DATA_DIR', path.join(DEFAULT_ROOT, 'data')));
+  return {
+    server: {
+      port: readInt(env, 'PORT', 3001, { min: 1, max: 65535 }),
+      host: readStr(env, 'HOST', '127.0.0.1'),
+      token: readStr(env, 'CLIPSMITH_TOKEN', ''),
+      maxUploadBytes: readInt(env, 'CLIPSMITH_MAX_UPLOAD_BYTES', DEFAULT_MAX_UPLOAD_BYTES, { min: 1 }),
+      dataDir,
+    },
+    whisper: {
+      model: readStr(env, 'WHISPER_MODEL', 'base'),
+      beamSize: readInt(env, 'WHISPER_BEAM_SIZE', 1, { min: 1, max: 10 }),
+      timeoutMs: readInt(env, 'WHISPER_TIMEOUT_MS', 0, { min: 0 }),
+      idleTimeoutMs: readInt(env, 'WHISPER_IDLE_TIMEOUT_MS', 0, { min: 0 }),
+    },
+    hermes: {
+      model: readOptionalStr(env, 'HERMES_MODEL'),
+      provider: readOptionalStr(env, 'HERMES_PROVIDER'),
+      reasoning: readReasoning(env, 'HERMES_REASONING', 'medium'),
+      vision: readBool(env, 'HERMES_VISION', false),
+      runBudget: readInt(env, 'HERMES_RUN_BUDGET', 0, { min: 0 }),
+      timeoutMs: readInt(env, 'HERMES_TIMEOUT_MS', 0, { min: 0 }),
+    },
+    media: {
+      ffmpegIdleTimeoutMs: readInt(env, 'FFMPEG_IDLE_TIMEOUT_MS', 0, { min: 0 }),
+      ytdlpIdleTimeoutMs: readInt(env, 'YTDLP_IDLE_TIMEOUT_MS', 0, { min: 0 }),
+      ytdlpMaxFilesizeMb: readInt(env, 'YTDLP_MAX_FILESIZE_MB', 0, { min: 0 }),
+    },
+  };
+}
