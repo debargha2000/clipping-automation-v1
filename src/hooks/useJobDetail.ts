@@ -1,20 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  Clip,
-  errMsg,
-  HermesRun,
-  Job,
-  SignalOverview,
-  Stage,
-  TranscriptSegment,
-} from '../lib/api';
-import {
+  areTrimBoundsDirty,
   cancelJobRequest,
+  computeClipStats,
   createManualClipRequest,
   deleteJobRequest,
+  errMsg,
   fetchJobBundle,
   generateMoreClipsRequest,
+  isJobActive,
   pauseJobRequest,
   renderClipRequest,
   renderClipsBatchRequest,
@@ -22,10 +17,20 @@ import {
   resumeJobRequest,
   retryJobRequest,
   updateClipRequest,
-} from '../lib/jobsApi';
+  type Clip,
+  type DiscoveryMode,
+  type HermesRun,
+  type Job,
+  type ManualClipInput,
+  type RenderBatchScope,
+  type RenderFilter,
+  type SignalOverview,
+  type Stage,
+  type TranscriptSegment,
+} from '../lib/api';
 import { usePolling } from './usePolling';
 
-export type RenderFilter = 'all' | 'rendered' | 'not_rendered';
+export type { RenderFilter };
 
 export function useJobDetail(id: string | undefined) {
   const nav = useNavigate();
@@ -66,31 +71,17 @@ export function useJobDetail(id: string | undefined) {
   }, [load]);
 
   const hasRenderingClip = useMemo(() => clips.some(c => c.render_status === 'rendering'), [clips]);
-  const isJobActive = Boolean(job && (job.status === 'queued' || job.status === 'processing'));
   const isRenderActionBusy = Boolean(busyAction && (busyAction.startsWith('rerender:') || busyAction.startsWith('render-batch:')));
-  usePolling(load, isJobActive || hasRenderingClip || isRenderActionBusy, 900);
+  usePolling(load, isJobActive(job?.status) || hasRenderingClip || isRenderActionBusy, 900);
 
-  const stats = useMemo(() => {
-    const approved = clips.filter(c => c.status === 'approved').length;
-    const rejected = clips.filter(c => c.status === 'rejected').length;
-    const rendered = clips.filter(c => c.render_status === 'rendered').length;
-    const failed = clips.filter(c => c.render_status === 'failed').length;
-    const unrendered = clips.filter(c => c.render_status === 'not_rendered' || c.render_status === 'failed').length;
-    const unrenderedApproved = clips.filter(
-      c => c.status === 'approved' && (c.render_status === 'not_rendered' || c.render_status === 'failed')
-    ).length;
-    const batchIndices = [...new Set(clips.map(c => c.batch_index || 1))].sort((a, b) => a - b);
-    return { approved, rejected, rendered, failed, unrendered, unrenderedApproved, batchIndices };
-  }, [clips]);
+  const stats = useMemo(() => computeClipStats(clips, job?.duration_sec), [clips, job?.duration_sec]);
 
-  const visibleClips = useMemo(() => {
-    return clips.filter(c => {
-      if (batchFilter !== 'all' && (c.batch_index || 1) !== batchFilter) return false;
-      if (renderFilter === 'rendered' && c.render_status !== 'rendered') return false;
-      if (renderFilter === 'not_rendered' && c.render_status === 'rendered') return false;
-      return true;
-    });
-  }, [clips, batchFilter, renderFilter]);
+  const visibleClips = useMemo(() => clips.filter(c => {
+    if (batchFilter !== 'all' && (c.batch_index || 1) !== batchFilter) return false;
+    if (renderFilter === 'rendered' && c.render_status !== 'rendered') return false;
+    if (renderFilter === 'not_rendered' && c.render_status === 'rendered') return false;
+    return true;
+  }), [clips, batchFilter, renderFilter]);
 
   async function runBusyAction(actionKey: string, task: () => Promise<void>, { reloadOnError = false } = {}) {
     setBusyAction(actionKey);
@@ -125,9 +116,7 @@ export function useJobDetail(id: string | undefined) {
     if (!job) return;
     await runBusyAction(`rerender:${clip.id}`, async () => {
       const changedText = draft && (draft.hook !== clip.hook || draft.caption !== clip.caption);
-      const changedBounds = draft && draft.start_sec != null && draft.end_sec != null && (
-        Math.abs(draft.start_sec - clip.start_sec) > 0.01 || Math.abs(draft.end_sec - clip.end_sec) > 0.01
-      );
+      const changedBounds = draft && areTrimBoundsDirty(clip, draft.start_sec, draft.end_sec);
       if (changedText || changedBounds) {
         await updateClipRequest(clip.id, {
           hook: draft.hook,
@@ -136,15 +125,11 @@ export function useJobDetail(id: string | undefined) {
         });
       }
       await renderClipRequest(clip.id);
-      setNotice(
-        clip.render_status === 'rendered'
-          ? 'Re-rendering MP4 with updated trim & captions…'
-          : 'Rendering 9:16 MP4 with synced captions…'
-      );
+      setNotice(clip.render_status === 'rendered' ? 'Re-rendering MP4 with updated trim & captions…' : 'Rendering 9:16 MP4 with synced captions…');
     }, { reloadOnError: true });
   }
 
-  async function createManualClip(input: { start_sec?: number; end_sec?: number; peak_sec?: number }) {
+  async function createManualClip(input: ManualClipInput) {
     if (!job) return;
     await runBusyAction('manual-clip', async () => {
       const res = await createManualClipRequest(job.id, input);
@@ -154,7 +139,7 @@ export function useJobDetail(id: string | undefined) {
     });
   }
 
-  async function generateMoreClips(mode: 'fixed' | 'all_best') {
+  async function generateMoreClips(mode: DiscoveryMode) {
     if (!job) return;
     await runBusyAction(`more:${mode}`, async () => {
       const res = await generateMoreClipsRequest(job.id, mode, moreCount);
@@ -168,7 +153,7 @@ export function useJobDetail(id: string | undefined) {
     });
   }
 
-  async function renderClipsBatchScope(scope: 'approved' | 'next_n' | 'all' | 'failed') {
+  async function renderClipsBatchScope(scope: RenderBatchScope) {
     if (!job) return;
     await runBusyAction(`render-batch:${scope}`, async () => {
       const res = await renderClipsBatchRequest(job.id, scope, job.render_top_n || 6);

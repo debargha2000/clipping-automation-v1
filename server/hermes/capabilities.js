@@ -1,9 +1,9 @@
-import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { ALL_REASONING_LEVELS, VALID_REASONINGS as VALID_REASONING_SET } from '../db/constants.js';
+import { readJsonSafe } from '../infra/process.js';
 
-export const ALL_REASONING_LEVELS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
-export const VALID_REASONING_SET = new Set(ALL_REASONING_LEVELS);
+export { ALL_REASONING_LEVELS, VALID_REASONING_SET };
 const DEFAULT_EFFORTS = ['low', 'medium', 'high'];
 
 let _catalogCache = null;
@@ -22,38 +22,26 @@ function loadProviderAndFreeMeta(homes) {
   const providersByModel = new Map();
   const tiersByModel = new Map();
   for (const home of homes) {
-    const recPath = path.join(home, 'cache', 'nous_recommended_cache.json');
-    if (fs.existsSync(recPath)) {
-      try {
-        const rec = JSON.parse(fs.readFileSync(recPath, 'utf8'));
-        for (const blk of Object.values(rec || {})) {
-          const d = blk?.data || {};
-          for (const item of d.freeRecommendedModels || []) {
-            if (item?.modelName) tiersByModel.set(item.modelName, 'free');
-          }
-          if (d.freeRecommendedVisionModel?.modelName) {
-            tiersByModel.set(d.freeRecommendedVisionModel.modelName, 'free');
-          }
-          for (const item of d.paidRecommendedModels || []) {
-            if (item?.modelName && !tiersByModel.has(item.modelName)) tiersByModel.set(item.modelName, 'paid');
-          }
-        }
-      } catch {}
+    const rec = readJsonSafe(path.join(home, 'cache', 'nous_recommended_cache.json'));
+    for (const blk of Object.values(rec || {})) {
+      const d = blk?.data || {};
+      for (const item of d.freeRecommendedModels || []) {
+        if (item?.modelName) tiersByModel.set(item.modelName, 'free');
+      }
+      if (d.freeRecommendedVisionModel?.modelName) tiersByModel.set(d.freeRecommendedVisionModel.modelName, 'free');
+      for (const item of d.paidRecommendedModels || []) {
+        if (item?.modelName && !tiersByModel.has(item.modelName)) tiersByModel.set(item.modelName, 'paid');
+      }
     }
-    const provPath = path.join(home, 'provider_models_cache.json');
-    if (fs.existsSync(provPath)) {
-      try {
-        const pc = JSON.parse(fs.readFileSync(provPath, 'utf8'));
-        for (const [provName, entry] of Object.entries(pc || {})) {
-          const models = Array.isArray(entry) ? entry : (entry?.models || []);
-          for (const rawId of models) {
-            const id = typeof rawId === 'string' ? rawId : rawId?.id;
-            if (!id) continue;
-            providersByModel.set(id, provName);
-            if (!tiersByModel.has(id)) tiersByModel.set(id, 'provider');
-          }
-        }
-      } catch {}
+    const pc = readJsonSafe(path.join(home, 'provider_models_cache.json'));
+    for (const [provName, entry] of Object.entries(pc || {})) {
+      const models = Array.isArray(entry) ? entry : (entry?.models || []);
+      for (const rawId of models) {
+        const id = typeof rawId === 'string' ? rawId : rawId?.id;
+        if (!id) continue;
+        providersByModel.set(id, provName);
+        if (!tiersByModel.has(id)) tiersByModel.set(id, 'provider');
+      }
     }
   }
   return { providersByModel, tiersByModel };
@@ -69,29 +57,24 @@ export function loadHermesCapabilitiesCatalog({ env = process.env, force = false
   const { providersByModel, tiersByModel } = loadProviderAndFreeMeta(homes);
   const byModel = new Map();
   for (const home of homes) {
-    const filePath = path.join(home, 'cache', 'reasoning_caps.json');
-    if (!fs.existsSync(filePath)) continue;
-    try {
-      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-      for (const providerBlock of Object.values(parsed || {})) {
-        const caps = providerBlock?.caps;
-        if (!caps || typeof caps !== 'object') continue;
-        for (const [modelId, meta] of Object.entries(caps)) {
-          if (!meta || typeof meta !== 'object') continue;
-          const normalized = normalizeCapEntry(modelId, meta);
-          normalized.provider = providersByModel.get(modelId) || null;
-          normalized.tier = tiersByModel.get(modelId) || (/:free$/i.test(modelId) ? 'free' : 'paid');
-          const prev = byModel.get(modelId);
-          // Prefer entries listing explicit supported_efforts over null/unknown entries.
-          if (!prev || (!prev.hasExplicitEfforts && normalized.hasExplicitEfforts)) {
-            byModel.set(modelId, normalized);
-          }
+    const parsed = readJsonSafe(path.join(home, 'cache', 'reasoning_caps.json'));
+    if (!parsed) continue;
+    for (const providerBlock of Object.values(parsed)) {
+      const caps = providerBlock?.caps;
+      if (!caps || typeof caps !== 'object') continue;
+      for (const [modelId, meta] of Object.entries(caps)) {
+        if (!meta || typeof meta !== 'object') continue;
+        const normalized = normalizeCapEntry(modelId, meta);
+        normalized.provider = providersByModel.get(modelId) || null;
+        normalized.tier = tiersByModel.get(modelId) || (/:free$/i.test(modelId) ? 'free' : 'paid');
+        const prev = byModel.get(modelId);
+        // Prefer entries listing explicit supported_efforts over null/unknown entries.
+        if (!prev || (!prev.hasExplicitEfforts && normalized.hasExplicitEfforts)) {
+          byModel.set(modelId, normalized);
         }
       }
-      if (byModel.size > 0) break;
-    } catch {
-      // Ignore corrupt cache files and continue to fallback defaults.
     }
+    if (byModel.size > 0) break;
   }
 
   // Ensure authenticated provider models (nvidia, openai-codex, etc.) and free recommended models are present even if absent from OpenRouter caps.

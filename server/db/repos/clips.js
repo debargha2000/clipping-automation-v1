@@ -149,6 +149,19 @@ export function getClipById(db, clipId) {
   return row ? serializeClip(row) : null;
 }
 
+export function updateClipRenderState(db, clipId, { render_status, render_path = undefined, render_url = undefined, subtitle_path = undefined, error_message = undefined } = {}) {
+  const sets = [];
+  const vals = [];
+  if (render_status !== undefined) { sets.push('render_status = ?'); vals.push(render_status); }
+  if (render_path !== undefined) { sets.push('render_path = ?'); vals.push(render_path); }
+  if (render_url !== undefined) { sets.push('render_url = ?'); vals.push(render_url); }
+  if (subtitle_path !== undefined) { sets.push('subtitle_path = ?'); vals.push(subtitle_path); }
+  if (error_message !== undefined) { sets.push('error_message = ?'); vals.push(error_message); }
+  if (sets.length === 0) return;
+  vals.push(clipId);
+  db.prepare(`UPDATE clips SET ${sets.join(', ')} WHERE id = ?`).run(...vals);
+}
+
 export function listClips(db, jobId = null) {
   const rows = jobId
     ? db.prepare('SELECT * FROM clips WHERE job_id = ? ORDER BY score DESC').all(jobId)

@@ -1,7 +1,6 @@
-import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { renameWithRetrySync } from '../infra/process.js';
+import { readJsonSafe, removeFileSafeSync, writeFileAtomicSync } from '../infra/process.js';
 import { generateKeyframeGrid } from '../pipeline/signals.js';
 import { resolveModelProvider } from './capabilities.js';
 import { classifyHermesFailure } from './preflight.js';
@@ -57,21 +56,17 @@ export async function runChaptersPool({
   const doneSlots = new Set();
   const ckptData = { key: sigKey, chapters: {} };
 
-  if (checkpointPath && fs.existsSync(checkpointPath)) {
-    try {
-      const saved = JSON.parse(fs.readFileSync(checkpointPath, 'utf8'));
-      if (saved?.key === sigKey && saved?.chapters) {
-        ckptData.chapters = saved.chapters;
-        for (let i = 0; i < chaptersToScan.length; i++) {
-          const entry = saved.chapters[String(chaptersToScan[i].index)];
-          if (Array.isArray(entry)) {
-            perChapterCands[i] = entry;
-            doneSlots.add(i);
-            hermesChaptersSucceeded++;
-          }
-        }
+  const saved = checkpointPath ? readJsonSafe(checkpointPath, null) : null;
+  if (saved?.key === sigKey && saved?.chapters) {
+    ckptData.chapters = saved.chapters;
+    for (let i = 0; i < chaptersToScan.length; i++) {
+      const entry = saved.chapters[String(chaptersToScan[i].index)];
+      if (Array.isArray(entry)) {
+        perChapterCands[i] = entry;
+        doneSlots.add(i);
+        hermesChaptersSucceeded++;
       }
-    } catch {}
+    }
   }
 
   let nextIdx = 0;
@@ -82,11 +77,7 @@ export async function runChaptersPool({
   let globalDefaultFailed = false;
   const saveCheckpoint = () => {
     if (!checkpointPath) return;
-    try {
-      const tmp = checkpointPath + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify(ckptData));
-      renameWithRetrySync(tmp, checkpointPath);
-    } catch {}
+    try { writeFileAtomicSync(checkpointPath, JSON.stringify(ckptData)); } catch {}
   };
 
   async function switchModelOnce(failedModel, err) {
@@ -199,9 +190,7 @@ export async function runChaptersPool({
         perChapterCands[slotIdx] = buildChapterFallback(ch, chTarget, runningExcluded);
       }
     } finally {
-      if (gridPath) {
-        try { fs.unlinkSync(gridPath); } catch {}
-      }
+      removeFileSafeSync(gridPath);
       if (!shouldAbort?.()) completedCount++;
       onProgress?.({
         chapter: Math.min(chaptersToScan.length, completedCount),

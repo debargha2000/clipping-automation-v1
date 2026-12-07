@@ -1,13 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Loader2, RefreshCw, Sparkles } from 'lucide-react';
-import {
-  HermesFeedbackLog,
-  HermesMemoryTable,
-  HermesRunsList,
-  HermesStatCard,
-} from '../components/hermes/HermesPanels';
+import { HermesFeedbackLog, HermesMemoryTable, HermesRunsList } from '../components/hermes/HermesPanels';
+import { LoadingCard, StatCard, StatusChip } from '../components/ui/Primitives';
+import { ErrorBanner } from '../components/ui/StatusBanner';
 import { usePolling } from '../hooks/usePolling';
-import { api, errMsg, Feedback, HermesData } from '../lib/api';
+import { errMsg, fetchFeedback, fetchHermesData, type Feedback, type HermesData } from '../lib/api';
 
 export default function Hermes() {
   const [data, setData] = useState<HermesData | null>(null);
@@ -15,8 +12,7 @@ export default function Hermes() {
   const [err, setErr] = useState<string | null>(null);
 
   const load = useCallback(async (forceRefresh = false) => {
-    const hermesUrl = forceRefresh ? '/api/hermes?refresh=1' : '/api/hermes';
-    const [h, f] = await Promise.allSettled([api<HermesData>(hermesUrl), api<Feedback[]>('/api/feedback')]);
+    const [h, f] = await Promise.allSettled([fetchHermesData(forceRefresh), fetchFeedback()]);
     if (h.status === 'fulfilled') setData(h.value);
     if (f.status === 'fulfilled') setFeedback(f.value);
     if (h.status === 'rejected') setErr(errMsg(h.reason));
@@ -32,8 +28,10 @@ export default function Hermes() {
   const pollHermes = useCallback(() => load(false), [load]);
   usePolling(pollHermes, Boolean(data?.cli?.probing), 3000);
 
-  if (err && !data) return <div className="card p-6 text-[var(--color-danger)] mono text-sm">{err}</div>;
-  if (!data) return <div className="card p-10 text-center text-[var(--color-ink-mute)]"><Loader2 className="inline animate-spin" size={16} /> loading Hermes…</div>;
+  if (err && !data) return <ErrorBanner message={err} />;
+  if (!data) return <LoadingCard message="loading Hermes…" />;
+
+  const cliTone = data.cli?.probing ? 'cyan' : data.cli?.healthy ? 'accent' : 'warn';
 
   return (
     <div className="space-y-10">
@@ -50,27 +48,21 @@ export default function Hermes() {
             </p>
             <div className="mt-5 flex flex-wrap gap-3 items-center">
               <button className="btn btn-ghost" onClick={() => { void load(true); }}><RefreshCw size={14} /> Refresh</button>
-              <span className={`chip border ${
-                data.cli?.probing
-                  ? 'bg-[#0f1a1c] border-[#153036] text-[var(--color-accent-2)]'
-                  : data.cli?.healthy
-                    ? 'bg-[#111a0f] border-[#1e3515] text-[var(--color-accent)]'
-                    : 'bg-[#1d1706] border-[#3a2d0b] text-[var(--color-warn)]'
-              }`}>
+              <StatusChip tone={cliTone}>
                 {data.cli?.probing ? <Loader2 size={12} className="animate-spin" /> : data.cli?.healthy ? <CheckCircle2 size={12} /> : <AlertTriangle size={12} />}
                 {data.cli?.probing
                   ? 'Checking Hermes CLI status…'
                   : data.cli?.healthy
                     ? `${data.cli.version || 'Hermes CLI'} · ${data.cli.model || 'default'}`
                     : (data.cli?.statusText || 'Hermes CLI fallback mode')}
-              </span>
+              </StatusChip>
             </div>
           </div>
           <div className="grid grid-cols-2 gap-4 w-[320px]">
-            <HermesStatCard label="heuristics" value={data.memory.length} />
-            <HermesStatCard label="feedback" value={data.metrics.totalFeedback} />
-            <HermesStatCard label="avg retention" value={data.metrics.avgRetention ? `${data.metrics.avgRetention}%` : '–'} />
-            <HermesStatCard label="avg views" value={data.metrics.avgViews ?? '–'} />
+            <StatCard label="heuristics" value={data.memory.length} />
+            <StatCard label="feedback" value={data.metrics.totalFeedback} />
+            <StatCard label="avg retention" value={data.metrics.avgRetention ? `${data.metrics.avgRetention}%` : '–'} />
+            <StatCard label="avg views" value={data.metrics.avgViews ?? '–'} />
           </div>
         </div>
       </section>

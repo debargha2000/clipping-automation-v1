@@ -73,6 +73,19 @@ export async function probeMedia(filePath, { onChild = null } = {}) {
   };
 }
 
+export function selectSpacedAudioPeaks(samples, { limit = 40, minGapSec = 2.5 } = {}) {
+  const sorted = [...(samples || [])]
+    .filter(s => Number.isFinite(Number(s?.t)) && Number.isFinite(Number(s?.db)))
+    .sort((a, b) => Number(b.db) - Number(a.db));
+  const peaks = [];
+  for (const s of sorted) {
+    if (peaks.length >= limit) break;
+    const t = Number(s.t);
+    if (!peaks.some(p => Math.abs(p - t) < minGapSec)) peaks.push(Number(t.toFixed(2)));
+  }
+  return peaks.sort((a, b) => a - b);
+}
+
 export async function detectAudioPeaks(wavPath, { onChild = null } = {}) {
   const { ffprobe } = resolveBinaries();
   if (!ffprobe) return [];
@@ -91,19 +104,9 @@ export async function detectAudioPeaks(wavPath, { onChild = null } = {}) {
       const [tStr, dbStr] = line.split(',');
       const t = Number(tStr);
       const db = Number(dbStr);
-      if (Number.isFinite(t) && Number.isFinite(db) && db > -24) {
-        samples.push({ t, db });
-      }
+      if (Number.isFinite(t) && Number.isFinite(db) && db > -24) samples.push({ t, db });
     }
-    samples.sort((a, b) => b.db - a.db);
-    const peaks = [];
-    for (const s of samples) {
-      if (peaks.length >= 40) break;
-      if (!peaks.some(p => Math.abs(p - s.t) < 2.5)) {
-        peaks.push(Number(s.t.toFixed(2)));
-      }
-    }
-    return peaks.sort((a, b) => a - b);
+    return selectSpacedAudioPeaks(samples, { limit: 40, minGapSec: 2.5 });
   } catch {
     return [];
   }

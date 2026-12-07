@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+export { getDiskFreeBytes } from '../infra/fs-ops.js';
 
 const CLIP_FILE_RE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:[-.](\d+)(\.tmp)?)?\.(mp4|ass|srt)$/i;
 
@@ -42,16 +43,6 @@ export function countDirFiles(dirPath) {
     n += entry.isDirectory() ? countDirFiles(p) : 1;
   }
   return n;
-}
-
-export function getDiskFreeBytes(targetDir) {
-  try {
-    const stat = fs.statfsSync?.(targetDir);
-    if (stat && Number.isFinite(Number(stat.bavail)) && Number.isFinite(Number(stat.bsize))) {
-      return Number(stat.bavail) * Number(stat.bsize);
-    }
-  } catch {}
-  return null;
 }
 
 export function moveFileToArchiveSync(srcPath, destPath) {

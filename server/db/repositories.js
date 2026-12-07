@@ -13,11 +13,13 @@ export {
   listClips,
   nextBatchIndex,
   replaceClips,
+  updateClipRenderState,
 } from './repos/clips.js';
 export {
   getHealthCounts,
   getHermesOverview,
   insertFeedbackRow,
   listFeedbackEntries,
+  listHermesMemory,
   recordHermesRun,
 } from './repos/hermes.js';

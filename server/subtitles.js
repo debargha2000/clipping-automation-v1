@@ -2,7 +2,7 @@ function pad2(n) {
   return String(Math.floor(n)).padStart(2, '0');
 }
 
-export function formatAssTime(seconds) {
+function formatAssTime(seconds) {
   const s = Math.max(0, Number(seconds) || 0);
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
@@ -11,7 +11,7 @@ export function formatAssTime(seconds) {
   return `${h}:${pad2(m)}:${pad2(sec)}.${pad2(cs)}`;
 }
 
-export function formatSrtTime(seconds) {
+function formatSrtTime(seconds) {
   const s = Math.max(0, Number(seconds) || 0);
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
@@ -160,6 +160,10 @@ export function buildSrtContent({ cues }) {
       return `${idx + 1}\n${formatSrtTime(cue.start)} --> ${formatSrtTime(cue.end)}\n${text}\n`;
     })
     .join('\n');
+}
+
+export function buildSrtPathFromAss(assPath) {
+  return assPath ? String(assPath).replace(/\.ass$/i, '.srt') : null;
 }
 
 export function escapeFfmpegFilterPath(filePath) {

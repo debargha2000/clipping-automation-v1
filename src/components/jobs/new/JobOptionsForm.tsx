@@ -1,14 +1,18 @@
-import type { HermesModelCap, HermesReasoningLevel } from '../../../types/domain';
+import type { HealthInfo } from '../../../types/domain';
 import { Field } from '../../ui/Field';
+import { RangeField } from '../../ui/Primitives';
 import {
   DISCOVERY_OPTIONS,
-  type OptionChoice,
   PRESET_OPTIONS,
   REFRAME_OPTIONS,
   RENDER_POLICY_OPTIONS,
   SOURCE_QUALITY_OPTIONS,
   SUBTITLE_OPTIONS,
   buildReasoningOptions,
+  formatModelOptionLabel,
+  resolveModelEfforts,
+  type JobFormValues,
+  type OptionChoice,
 } from './jobFormOptions';
 
 function OptionGrid<T extends string>({
@@ -53,66 +57,21 @@ function OptionGrid<T extends string>({
 
 export function JobOptionsForm({
   sourceType,
-  sourceQuality,
-  onSourceQualityChange,
-  preset,
-  onPresetChange,
-  reframeMode,
-  onReframeModeChange,
-  subtitleStyle,
-  onSubtitleStyleChange,
-  showHookBanner,
-  onShowHookBannerChange,
-  hermesModel,
-  onHermesModelChange,
-  activeHermesModel,
-  availableModels,
-  supportedReasonings,
-  reasoningMandatory,
-  hermesReasoning,
-  onHermesReasoningChange,
-  discoveryMode,
-  onDiscoveryModeChange,
-  minScore,
-  onMinScoreChange,
-  count,
-  onCountChange,
-  renderPolicy,
-  onRenderPolicyChange,
-  renderTopN,
-  onRenderTopNChange,
+  values,
+  health,
+  onChange,
+  onModelChange,
 }: {
   sourceType: 'url' | 'file';
-  sourceQuality: '360' | '480' | '720' | '1080';
-  onSourceQualityChange: (v: '360' | '480' | '720' | '1080') => void;
-  preset: string;
-  onPresetChange: (v: string) => void;
-  reframeMode: 'dynamic_crop' | 'blur_fit' | 'center_crop' | 'split_screen';
-  onReframeModeChange: (v: 'dynamic_crop' | 'blur_fit' | 'center_crop' | 'split_screen') => void;
-  subtitleStyle: 'karaoke' | 'bold' | 'clean';
-  onSubtitleStyleChange: (v: 'karaoke' | 'bold' | 'clean') => void;
-  showHookBanner: boolean;
-  onShowHookBannerChange: (v: boolean) => void;
-  hermesModel: string;
-  onHermesModelChange: (v: string) => void;
-  activeHermesModel: string | null;
-  availableModels: HermesModelCap[];
-  supportedReasonings: HermesReasoningLevel[];
-  reasoningMandatory: boolean;
-  hermesReasoning: HermesReasoningLevel;
-  onHermesReasoningChange: (v: HermesReasoningLevel) => void;
-  discoveryMode: 'all_best' | 'fixed';
-  onDiscoveryModeChange: (v: 'all_best' | 'fixed') => void;
-  minScore: number;
-  onMinScoreChange: (v: number) => void;
-  count: number;
-  onCountChange: (v: number) => void;
-  renderPolicy: 'top_n' | 'on_demand' | 'all';
-  onRenderPolicyChange: (v: 'top_n' | 'on_demand' | 'all') => void;
-  renderTopN: number;
-  onRenderTopNChange: (v: number) => void;
+  values: JobFormValues;
+  health: HealthInfo | null;
+  onChange: (patch: Partial<JobFormValues>) => void;
+  onModelChange: (modelId: string) => void;
 }) {
-  const reasoningOpts = buildReasoningOptions(supportedReasonings, reasoningMandatory);
+  const availableModels = health?.hermes?.models || [];
+  const activeHermesModel = health?.hermes?.model || null;
+  const { efforts, mandatory } = resolveModelEfforts(health, values.hermesModel);
+  const reasoningOpts = buildReasoningOptions(efforts, mandatory);
   const reasoningCols = reasoningOpts.length <= 2
     ? 'sm:grid-cols-2'
     : reasoningOpts.length === 4
@@ -123,28 +82,28 @@ export function JobOptionsForm({
     <>
       {sourceType === 'url' && (
         <Field label="VOD download quality" hint="Speed vs resolution (all support 9:16 1080×1920)">
-          <OptionGrid options={SOURCE_QUALITY_OPTIONS} value={sourceQuality} onChange={onSourceQualityChange} cols="sm:grid-cols-2" />
+          <OptionGrid options={SOURCE_QUALITY_OPTIONS} value={values.sourceQuality} onChange={sourceQuality => onChange({ sourceQuality })} cols="sm:grid-cols-2" />
         </Field>
       )}
 
       <Field label="Content preset">
-        <OptionGrid options={PRESET_OPTIONS} value={preset} onChange={onPresetChange} cols="sm:grid-cols-2" selectedTag="selected" />
+        <OptionGrid options={PRESET_OPTIONS} value={values.preset} onChange={preset => onChange({ preset })} cols="sm:grid-cols-2" selectedTag="selected" />
       </Field>
 
       <Field label="Vertical 9:16 reframing">
-        <OptionGrid options={REFRAME_OPTIONS} value={reframeMode} onChange={onReframeModeChange} cols="sm:grid-cols-2" />
+        <OptionGrid options={REFRAME_OPTIONS} value={values.reframeMode} onChange={reframeMode => onChange({ reframeMode })} cols="sm:grid-cols-2" />
       </Field>
 
       <Field label="Captions & hook overlay" hint="ASS styling burned into MP4">
         <div className="space-y-2.5">
-          <OptionGrid options={SUBTITLE_OPTIONS} value={subtitleStyle} onChange={onSubtitleStyleChange} />
-          {subtitleStyle !== 'clean' && (
+          <OptionGrid options={SUBTITLE_OPTIONS} value={values.subtitleStyle} onChange={subtitleStyle => onChange({ subtitleStyle })} />
+          {values.subtitleStyle !== 'clean' && (
             <label className="flex items-center gap-2 text-xs text-[var(--color-ink-dim)] cursor-pointer">
               <input
                 type="checkbox"
                 className="accent-[var(--color-accent)]"
-                checked={showHookBanner}
-                onChange={e => onShowHookBannerChange(e.target.checked)}
+                checked={values.showHookBanner}
+                onChange={e => onChange({ showHookBanner: e.target.checked })}
               />
               <span>Burn top hook banner during first 2.8s</span>
             </label>
@@ -157,83 +116,64 @@ export function JobOptionsForm({
           <select
             className="inp"
             aria-label="Hermes selection model"
-            value={hermesModel}
-            onChange={e => onHermesModelChange(e.target.value)}
+            value={values.hermesModel}
+            onChange={e => onModelChange(e.target.value)}
           >
             <option value="">
               {activeHermesModel ? `CLI default (${activeHermesModel})` : 'CLI default model'}
             </option>
-            {availableModels.map(m => {
-              const badge = m.tier === 'default'
-                ? 'active default'
-                : m.tier === 'free'
-                  ? 'free'
-                  : m.tier === 'provider' && m.provider
-                    ? m.provider
-                    : m.tier === 'paid'
-                      ? 'paid · credits'
-                      : '';
-              return (
-                <option key={m.id} value={m.id}>
-                  {m.id}{badge ? ` [${badge}]` : ''} ({m.supportedEfforts.join(' · ')})
-                </option>
-              );
-            })}
+            {availableModels.map(m => (
+              <option key={m.id} value={m.id}>{formatModelOptionLabel(m)}</option>
+            ))}
           </select>
         </Field>
       )}
 
       <Field
         label="Hermes selection depth"
-        hint={`Supported by ${hermesModel || activeHermesModel || 'model'}: ${reasoningOpts.map(o => o.key).join(', ')}`}
+        hint={`Supported by ${values.hermesModel || activeHermesModel || 'model'}: ${reasoningOpts.map(o => o.key).join(', ')}`}
       >
-        <OptionGrid options={reasoningOpts} value={hermesReasoning} onChange={onHermesReasoningChange} cols={reasoningCols} />
+        <OptionGrid options={reasoningOpts} value={values.hermesReasoning} onChange={hermesReasoning => onChange({ hermesReasoning })} cols={reasoningCols} />
       </Field>
 
       <Field label="Discovery scope" hint="Unbounded or fixed batch">
-        <OptionGrid options={DISCOVERY_OPTIONS} value={discoveryMode} onChange={onDiscoveryModeChange} cols="grid-cols-2" />
+        <OptionGrid options={DISCOVERY_OPTIONS} value={values.discoveryMode} onChange={discoveryMode => onChange({ discoveryMode })} cols="grid-cols-2" />
       </Field>
 
-      {discoveryMode === 'all_best' ? (
-        <Field label={`Minimum reel score: ${minScore}/100`} hint="Filters weak filler while keeping all strong highlights">
-          <input
-            type="range"
-            min={40}
-            max={80}
-            step={5}
-            value={minScore}
-            onChange={e => onMinScoreChange(parseInt(e.target.value, 10))}
-            className="w-full accent-[var(--color-accent)]"
-          />
-        </Field>
+      {values.discoveryMode === 'all_best' ? (
+        <RangeField
+          label={`Minimum reel score: ${values.minScore}/100`}
+          hint="Filters weak filler while keeping all strong highlights"
+          min={40}
+          max={80}
+          step={5}
+          value={values.minScore}
+          onChange={minScore => onChange({ minScore })}
+        />
       ) : (
-        <Field label={`Batch size: ${count} clips`} hint="2–50 per batch · add more batches on job page">
-          <input
-            type="range"
-            min={2}
-            max={50}
-            value={count}
-            onChange={e => onCountChange(parseInt(e.target.value, 10))}
-            className="w-full accent-[var(--color-accent)]"
-          />
-        </Field>
+        <RangeField
+          label={`Batch size: ${values.count} clips`}
+          hint="2–50 per batch · add more batches on job page"
+          min={2}
+          max={50}
+          value={values.count}
+          onChange={count => onChange({ count })}
+        />
       )}
 
       <Field label="Rendering strategy" hint="Save FFmpeg time on long VODs">
-        <OptionGrid options={RENDER_POLICY_OPTIONS} value={renderPolicy} onChange={onRenderPolicyChange} />
+        <OptionGrid options={RENDER_POLICY_OPTIONS} value={values.renderPolicy} onChange={renderPolicy => onChange({ renderPolicy })} />
       </Field>
 
-      {renderPolicy === 'top_n' && (
-        <Field label={`Render Top ${renderTopN} upfront`} hint="1–20 MP4s upfront; rest one-click">
-          <input
-            type="range"
-            min={1}
-            max={20}
-            value={renderTopN}
-            onChange={e => onRenderTopNChange(parseInt(e.target.value, 10))}
-            className="w-full accent-[var(--color-accent)]"
-          />
-        </Field>
+      {values.renderPolicy === 'top_n' && (
+        <RangeField
+          label={`Render Top ${values.renderTopN} upfront`}
+          hint="1–20 MP4s upfront; rest one-click"
+          min={1}
+          max={20}
+          value={values.renderTopN}
+          onChange={renderTopN => onChange({ renderTopN })}
+        />
       )}
     </>
   );

@@ -1,13 +1,7 @@
 import { useState } from 'react';
 import { Activity, Loader2, Plus, Scissors, Sparkles } from 'lucide-react';
-import type { SignalOverview } from '../../lib/api';
-
-function fmtClock(sec: number): string {
-  const s = Math.max(0, Math.floor(sec));
-  const m = Math.floor(s / 60);
-  const rem = s % 60;
-  return `${m}:${String(rem).padStart(2, '0')}`;
-}
+import { formatClock, type ManualClipInput, type SignalOverview } from '../../lib/api';
+import { StatusChip } from '../ui/Primitives';
 
 export function ExcitementTimeline({
   signals,
@@ -20,7 +14,7 @@ export function ExcitementTimeline({
   durationSec: number | null;
   busy: boolean;
   canCreate: boolean;
-  onCreateClip: (input: { start_sec?: number; end_sec?: number; peak_sec?: number }) => void;
+  onCreateClip: (input: ManualClipInput) => void;
 }) {
   const dur = Math.max(2, Number(durationSec) || 30);
   const [startSec, setStartSec] = useState(0);
@@ -43,19 +37,12 @@ export function ExcitementTimeline({
         </div>
 
         <div className="flex flex-wrap gap-1.5">
-          {signals.hasAudio && (
-            <span className="chip bg-[#111a0f] border border-[#1e3515] text-[var(--color-accent)]">Audio Z + Onset</span>
-          )}
-          {signals.hasVisual && (
-            <span className="chip bg-[#111924] border border-[var(--color-line)] text-[var(--color-accent-2)]">FFmpeg scdet</span>
-          )}
-          {signals.hasHeatmap && (
-            <span className="chip bg-[#1d1706] border border-[#3a2d0b] text-[var(--color-warn)]">VOD Heatmap</span>
-          )}
+          {signals.hasAudio && <StatusChip tone="accent">Audio Z + Onset</StatusChip>}
+          {signals.hasVisual && <StatusChip tone="cyan">FFmpeg scdet</StatusChip>}
+          {signals.hasHeatmap && <StatusChip tone="warn">VOD Heatmap</StatusChip>}
         </div>
       </div>
 
-      {/* Curve Histogram + Detected Hotspot Pins */}
       <div className="relative bg-[#07090d] border border-[var(--color-line)] rounded-lg p-3">
         <div className="relative h-20 flex items-end gap-[2px]">
           {signals.curve.map((val, idx) => {
@@ -69,15 +56,15 @@ export function ExcitementTimeline({
                   height: `${pct}%`,
                   background: isHot ? 'var(--color-accent)' : pct >= 42 ? 'var(--color-accent-2)' : '#252c3a',
                 }}
-                title={`${fmtClock((idx / signals.curve.length) * dur)} · excitement ${val.toFixed(2)}`}
+                title={`${formatClock((idx / signals.curve.length) * dur)} · excitement ${val.toFixed(2)}`}
               />
             );
           })}
         </div>
         <div className="flex justify-between mono text-[10px] text-[var(--color-ink-mute)] mt-1.5">
           <span>0:00</span>
-          <span>{fmtClock(dur / 2)}</span>
-          <span>{fmtClock(dur)}</span>
+          <span>{formatClock(dur / 2)}</span>
+          <span>{formatClock(dur)}</span>
         </div>
       </div>
 
@@ -96,11 +83,9 @@ export function ExcitementTimeline({
                 className="text-left px-2.5 py-1.5 rounded-lg border border-[var(--color-line)] bg-[#0d1016] hover:border-[var(--color-accent)] transition-colors text-xs"
                 title={h.reasons.join(' · ') || 'Signal hotspot'}
               >
-                <span className="mono text-[var(--color-accent)]">{fmtClock(h.peak_sec)}</span>
+                <span className="mono text-[var(--color-accent)]">{formatClock(h.peak_sec)}</span>
                 <span className="text-[var(--color-ink-dim)] ml-1.5">({h.peak_score})</span>
-                {h.reasons[0] && (
-                  <span className="text-[var(--color-ink-mute)] ml-1.5">· {h.reasons[0]}</span>
-                )}
+                {h.reasons[0] && <span className="text-[var(--color-ink-mute)] ml-1.5">· {h.reasons[0]}</span>}
               </button>
             ))}
           </div>

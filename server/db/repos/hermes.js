@@ -40,6 +40,10 @@ export function recordHermesRun(db, { jobId, mode, model, promptSummary, rawResp
   );
 }
 
+export function listHermesMemory(db) {
+  return db.prepare('SELECT * FROM hermes_memory ORDER BY weight DESC').all();
+}
+
 export function listFeedbackEntries(db, limit = 200) {
   return db.prepare('SELECT * FROM feedback ORDER BY created_at DESC LIMIT ?').all(limit).map(serializeFeedback);
 }
@@ -53,7 +57,7 @@ export function getHealthCounts(db) {
 }
 
 export function getHermesOverview(db) {
-  const memory = db.prepare('SELECT * FROM hermes_memory ORDER BY weight DESC').all();
+  const memory = listHermesMemory(db);
   const jobs = db.prepare('SELECT id, status, clips_generated FROM jobs').all();
   const feedback = db.prepare('SELECT id, views, retention_pct, ctr_pct, viewer_rating, decision FROM feedback').all();
   const clips = db.prepare('SELECT id, status, score, render_status FROM clips').all();

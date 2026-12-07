@@ -1,4 +1,13 @@
-import type { HermesReasoningLevel } from '../../../types/domain';
+import type {
+  DiscoveryMode,
+  HealthInfo,
+  HermesModelCap,
+  HermesReasoningLevel,
+  ReframeMode,
+  RenderPolicy,
+  SourceQuality,
+  SubtitleStyle,
+} from '../../../types/domain';
 
 export interface OptionChoice<T extends string = string> {
   key: T;
@@ -7,6 +16,36 @@ export interface OptionChoice<T extends string = string> {
   badge?: string;
 }
 
+export type JobFormValues = {
+  sourceQuality: SourceQuality;
+  preset: string;
+  reframeMode: ReframeMode;
+  subtitleStyle: SubtitleStyle;
+  showHookBanner: boolean;
+  hermesModel: string;
+  hermesReasoning: HermesReasoningLevel;
+  discoveryMode: DiscoveryMode;
+  minScore: number;
+  count: number;
+  renderPolicy: RenderPolicy;
+  renderTopN: number;
+};
+
+export const DEFAULT_JOB_FORM_VALUES: JobFormValues = {
+  sourceQuality: '1080',
+  preset: 'podcast',
+  reframeMode: 'dynamic_crop',
+  subtitleStyle: 'karaoke',
+  showHookBanner: true,
+  hermesModel: '',
+  hermesReasoning: 'medium',
+  discoveryMode: 'all_best',
+  minScore: 55,
+  count: 6,
+  renderPolicy: 'top_n',
+  renderTopN: 6,
+};
+
 export const PRESET_OPTIONS: OptionChoice[] = [
   { key: 'gaming', label: 'Gaming stream', desc: 'Clutches, rage, chat spikes' },
   { key: 'irl', label: 'IRL / Just Chatting', desc: 'Storytime, reactions, quotable lines' },
@@ -14,27 +53,27 @@ export const PRESET_OPTIONS: OptionChoice[] = [
   { key: 'reaction', label: 'Reaction stream', desc: 'Watch-party, visible reactions' },
 ];
 
-export const REFRAME_OPTIONS: OptionChoice<'dynamic_crop' | 'blur_fit' | 'center_crop' | 'split_screen'>[] = [
+export const REFRAME_OPTIONS: OptionChoice<ReframeMode>[] = [
   { key: 'dynamic_crop', label: 'Dynamic speaker 9:16', desc: 'Tracks active speaker & shot cuts automatically', badge: 'recommended' },
   { key: 'blur_fit', label: 'Blur-fit 9:16', desc: 'Keeps full horizontal scene over blurred backdrop' },
   { key: 'center_crop', label: 'Center crop 9:16', desc: 'Static centered 1080×1920 full-bleed crop' },
   { key: 'split_screen', label: 'Split cam 9:16', desc: 'Top webcam corner + bottom main gameplay stacked' },
 ];
 
-export const SOURCE_QUALITY_OPTIONS: OptionChoice<'1080' | '720' | '480' | '360'>[] = [
+export const SOURCE_QUALITY_OPTIONS: OptionChoice<SourceQuality>[] = [
   { key: '1080', label: '1080p HD (crisp source)', desc: 'Best horizontal clarity for deep portrait crops' },
   { key: '720', label: '720p Fast (~3x smaller)', desc: 'Downloads & decodes faster on 1–4h streams' },
   { key: '480', label: '480p Marathon (~6x smaller)', desc: 'Recommended for 8h+ streams (~3–4 GB vs 11+ GB)' },
   { key: '360', label: '360p Ultra-Fast (~10x smaller)', desc: 'Fastest ingest on 10h+ VODs & slow networks' },
 ];
 
-export const SUBTITLE_OPTIONS: OptionChoice<'karaoke' | 'bold' | 'clean'>[] = [
+export const SUBTITLE_OPTIONS: OptionChoice<SubtitleStyle>[] = [
   { key: 'karaoke', label: 'Karaoke highlight', desc: 'Word-by-word mint highlight synced to speech' },
   { key: 'bold', label: 'Bold static', desc: 'High-contrast white phrase captions' },
   { key: 'clean', label: 'Clean minimal', desc: 'Compact captions only, no burned top hook' },
 ];
 
-export const REASONING_CATALOG: Record<HermesReasoningLevel, OptionChoice<HermesReasoningLevel>> = {
+const REASONING_CATALOG: Record<HermesReasoningLevel, OptionChoice<HermesReasoningLevel>> = {
   none: { key: 'none', label: 'None', desc: 'Direct response without reasoning tokens' },
   minimal: { key: 'minimal', label: 'Minimal', desc: 'Ultra-light thinking pass' },
   low: { key: 'low', label: 'Low (fast)', desc: 'Quick single-pass selection' },
@@ -45,27 +84,57 @@ export const REASONING_CATALOG: Record<HermesReasoningLevel, OptionChoice<Hermes
   ultra: { key: 'ultra', label: 'Ultra reasoning', desc: 'Exhaustive highest-budget reasoning pass' },
 };
 
-export const REASONING_OPTIONS: OptionChoice<HermesReasoningLevel>[] = [
-  REASONING_CATALOG.low,
-  REASONING_CATALOG.medium,
-  REASONING_CATALOG.high,
-];
+const FALLBACK_EFFORTS: HermesReasoningLevel[] = ['low', 'medium', 'high'];
 
 export function buildReasoningOptions(
   efforts: HermesReasoningLevel[] | undefined,
   mandatory = false
 ): OptionChoice<HermesReasoningLevel>[] {
-  const list = efforts && efforts.length > 0 ? efforts : (['low', 'medium', 'high'] as HermesReasoningLevel[]);
+  const list = efforts && efforts.length > 0 ? efforts : FALLBACK_EFFORTS;
   return list.map(key => {
     const base = REASONING_CATALOG[key] || { key, label: key, desc: 'Model reasoning level' };
-    if (list.length === 1 && mandatory) {
-      return { ...base, badge: 'model required' };
-    }
-    return base;
+    return list.length === 1 && mandatory ? { ...base, badge: 'model required' } : base;
   });
 }
 
-export const DISCOVERY_OPTIONS: OptionChoice<'all_best' | 'fixed'>[] = [
+export function resolveModelEfforts(health: HealthInfo | null, modelId: string): {
+  efforts: HermesReasoningLevel[];
+  mandatory: boolean;
+} {
+  const models = health?.hermes?.models || [];
+  const meta = modelId ? models.find(m => m.id === modelId) : null;
+  const efforts = meta?.supportedEfforts || health?.hermes?.reasoningCaps?.supportedEfforts || FALLBACK_EFFORTS;
+  const mandatory = meta?.mandatory ?? health?.hermes?.reasoningCaps?.mandatory ?? false;
+  return { efforts, mandatory };
+}
+
+export function pickClosestReasoning(efforts: HermesReasoningLevel[], current: HermesReasoningLevel): HermesReasoningLevel {
+  if (efforts.length === 0) return 'medium';
+  if (efforts.includes(current)) return current;
+  if (efforts.includes('medium')) return 'medium';
+  return efforts[Math.floor(efforts.length / 2)];
+}
+
+export function formatModelOptionLabel(m: HermesModelCap): string {
+  const badge = m.tier === 'default'
+    ? 'active default'
+    : m.tier === 'free'
+      ? 'free'
+      : m.tier === 'provider' && m.provider
+        ? m.provider
+        : m.tier === 'paid'
+          ? 'paid · credits'
+          : '';
+  return `${m.id}${badge ? ` [${badge}]` : ''} (${m.supportedEfforts.join(' · ')})`;
+}
+
+export function estimateVodDiskText(quality: SourceQuality): string {
+  const perHour: Record<SourceQuality, string> = { '1080': '1.8–2.5', '720': '0.8–1.2', '480': '0.4–0.6', '360': '0.2–0.3' };
+  const tenHour = quality === '1080' ? '18–25 GB' : quality === '480' ? '4–6 GB' : 'varies';
+  return `${quality}p VOD averages ~${perHour[quality]} GB/hr source (${tenHour} on 10h streams) + rendered clips.`;
+}
+
+export const DISCOVERY_OPTIONS: OptionChoice<DiscoveryMode>[] = [
   {
     key: 'all_best',
     label: 'All probable best reels',
@@ -79,7 +148,7 @@ export const DISCOVERY_OPTIONS: OptionChoice<'all_best' | 'fixed'>[] = [
   },
 ];
 
-export const RENDER_POLICY_OPTIONS: OptionChoice<'top_n' | 'on_demand' | 'all'>[] = [
+export const RENDER_POLICY_OPTIONS: OptionChoice<RenderPolicy>[] = [
   {
     key: 'top_n',
     label: 'Top N + on-demand',

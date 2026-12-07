@@ -3,6 +3,8 @@ import path from 'node:path';
 import { getConfig } from '../config.js';
 import { getClipById, getJobBundle } from '../db/repositories.js';
 import { canonicalizeStreamUrl } from '../infra/fs-cache.js';
+import { isPathInside } from '../infra/fs-ops.js';
+import { isJobActive } from '../pipeline/queue.js';
 import {
   STAGE_KEYS,
   UUID_RE,
@@ -14,7 +16,7 @@ import {
   VALID_SOURCE_QUALITIES,
   VALID_SUBTITLE_STYLES,
 } from './constants.js';
-import { BadRequestError, NotFoundError } from './errors.js';
+import { BadRequestError, ConflictError, NotFoundError } from './errors.js';
 
 export function requireUuid(id, message = 'A valid id is required') {
   if (!id || !UUID_RE.test(String(id))) throw new BadRequestError(message);
@@ -28,9 +30,24 @@ export function requireJobBundle(db, jobId, opts) {
 }
 
 export function requireClip(db, clipId) {
-  const clip = getClipById(db, clipId);
+  const clip = getClipById(db, requireUuid(clipId, 'Invalid clip id'));
   if (!clip) throw new NotFoundError('Clip not found');
   return clip;
+}
+
+export function assertJobIdle(job, message = 'Wait for the active/paused job pipeline to finish (or cancel it) first.') {
+  const jobId = typeof job === 'string' ? job : job?.id;
+  const status = typeof job === 'string' ? null : job?.status;
+  if (isJobActive(jobId) || status === 'paused') {
+    throw new ConflictError(message);
+  }
+}
+
+export function assertSourcePresent(bundle, message = 'Original source video missing; cannot proceed.') {
+  if (!bundle?.job?.source_path || !fs.existsSync(bundle.job.source_path)) {
+    throw new BadRequestError(message);
+  }
+  return bundle.job.source_path;
 }
 
 export function parseStageKey(stage) {
@@ -62,8 +79,7 @@ export function parseCreateJobInput(body, dirs) {
       throw new BadRequestError('A valid uploaded or local video file is required.');
     }
     const resolvedSource = path.resolve(sourcePath);
-    const roots = [dirs.uploadsDir, dirs.jobsDir].map(d => path.resolve(d) + path.sep);
-    if (!roots.some(r => resolvedSource.startsWith(r))) {
+    if (!isPathInside(resolvedSource, dirs.uploadsDir, dirs.jobsDir)) {
       throw new BadRequestError('source_path must be a file previously uploaded to ClipSmith (data/uploads).');
     }
     sourcePath = resolvedSource;

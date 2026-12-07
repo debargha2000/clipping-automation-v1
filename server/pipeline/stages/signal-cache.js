@@ -1,57 +1,40 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { readJsonSafe } from '../../infra/process.js';
+import { selectSpacedAudioPeaks } from '../probe.js';
 import {
   buildMultimodalProfile,
   detectVisualActivity,
   downsampleCurve,
 } from '../signals.js';
 
+export function copyCachedJobArtifacts(srcJobDir, destJobDir, filenames) {
+  for (const fname of filenames || []) {
+    const cachedFile = path.join(srcJobDir, fname);
+    if (fs.existsSync(cachedFile)) {
+      try { fs.copyFileSync(cachedFile, path.join(destJobDir, fname)); } catch {}
+    }
+  }
+}
+
 export function loadSavedSignals(jobDir) {
-  const signalsPath = path.join(jobDir, 'signals.json');
-  const sourceSignalsPath = path.join(jobDir, 'source_signals.json');
-  const peaksFile = path.join(jobDir, 'audio_peaks.json');
+  const s = readJsonSafe(path.join(jobDir, 'signals.json'), {});
+  const ss = readJsonSafe(path.join(jobDir, 'source_signals.json'), {});
+  const peaksRaw = readJsonSafe(path.join(jobDir, 'audio_peaks.json'), []);
 
-  let audioTimeline = [];
-  let visualTimeline = [];
-  let heatmap = [];
-  let chapters = [];
-  let audioPeaks = [];
-
-  if (fs.existsSync(signalsPath)) {
-    try {
-      const s = JSON.parse(fs.readFileSync(signalsPath, 'utf8'));
-      audioTimeline = Array.isArray(s.audioTimeline) ? s.audioTimeline : [];
-      visualTimeline = Array.isArray(s.visualTimeline) ? s.visualTimeline : [];
-      heatmap = Array.isArray(s.heatmap) ? s.heatmap : [];
-      chapters = Array.isArray(s.chapters) ? s.chapters : [];
-    } catch {}
-  }
-  if (fs.existsSync(sourceSignalsPath)) {
-    try {
-      const ss = JSON.parse(fs.readFileSync(sourceSignalsPath, 'utf8'));
-      if (heatmap.length === 0 && Array.isArray(ss.heatmap)) heatmap = ss.heatmap;
-      if (chapters.length === 0 && Array.isArray(ss.chapters)) chapters = ss.chapters;
-    } catch {}
-  }
-  if (fs.existsSync(peaksFile)) {
-    try { audioPeaks = JSON.parse(fs.readFileSync(peaksFile, 'utf8')); } catch {}
-  }
-
+  const audioTimeline = Array.isArray(s.audioTimeline) ? s.audioTimeline : [];
+  const visualTimeline = Array.isArray(s.visualTimeline) ? s.visualTimeline : [];
+  const heatmap = Array.isArray(s.heatmap) && s.heatmap.length > 0 ? s.heatmap : (Array.isArray(ss.heatmap) ? ss.heatmap : []);
+  const chapters = Array.isArray(s.chapters) && s.chapters.length > 0 ? s.chapters : (Array.isArray(ss.chapters) ? ss.chapters : []);
+  const audioPeaks = Array.isArray(peaksRaw) ? peaksRaw : [];
   return { audioTimeline, visualTimeline, heatmap, chapters, audioPeaks };
 }
 
 export function peaksFromAudioTimeline(audioTimeline, limit = 40) {
-  if (!Array.isArray(audioTimeline) || audioTimeline.length === 0) return [];
-  const sorted = [...audioTimeline]
+  const samples = (Array.isArray(audioTimeline) ? audioTimeline : [])
     .filter(a => Number.isFinite(Number(a.rms_db)))
-    .sort((a, b) => Number(b.rms_db) - Number(a.rms_db));
-  const peaks = [];
-  for (const s of sorted) {
-    if (peaks.length >= limit) break;
-    const t = Number(s.t);
-    if (!peaks.some(p => Math.abs(p - t) < 2.5)) peaks.push(Number(t.toFixed(2)));
-  }
-  return peaks.sort((a, b) => a - b);
+    .map(a => ({ t: Number(a.t), db: Number(a.rms_db) }));
+  return selectSpacedAudioPeaks(samples, { limit, minGapSec: 2.5 });
 }
 
 export function persistSignalsJson(jobDir, { audioTimeline, visualTimeline, heatmap, chapters, profile }) {
@@ -77,7 +60,6 @@ export async function resolveMultimodalSignalsForJob({ job, jobDir, segments, on
     visualTimeline = await detectVisualActivity(job.source_path, job.duration_sec, { onChild });
     dirtySignals = true;
   }
-
   if (audioPeaks.length === 0 && audioTimeline.length > 0) {
     audioPeaks = peaksFromAudioTimeline(audioTimeline);
   }
@@ -100,6 +82,5 @@ export async function resolveMultimodalSignalsForJob({ job, jobDir, segments, on
       profile: multimodalProfile,
     });
   }
-
   return { audioPeaks, multimodalProfile };
 }

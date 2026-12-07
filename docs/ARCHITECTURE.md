@@ -13,22 +13,22 @@ ClipSmith follows a layered, single-responsibility modular architecture built fo
 | `server/paths.js` | Data directories (`CLIPSMITH_DATA_DIR`), `.env` file loading, and cached local binary resolution (`resolveBinaries`). |
 | `server/app.js` | Node `http.Server` entrypoint, URL decoding guard, CORS/security middleware, route dispatch, and typed `HttpError` serialization. |
 | `server/subtitles.js` | Synchronized `.ass` (karaoke/bold/clean) & `.srt` caption generation + FFmpeg filter-path escaping. |
-| `server/infra/` | Pure OS/filesystem infrastructure (`process.js`, `fs-cache.js`). |
-| `server/db.js` *(barrel)* | Backwards-compatible SQLite facade over `server/db/connection.js`, `constants.js`, `serializers.js`, and `repos/{jobs,clips,hermes}.js`. |
-| `server/hermes.js` *(barrel)* | Facade over `server/hermes/{capabilities,memory,transcript,word-snap,heuristics,probe,prompt,chapters,select}.js`. |
-| `server/pipeline.js` *(barrel)* | Facade over `server/pipeline/{queue,resources,framing,media,probe,progress,seek-guard,signals.js,stages.js}` (`signals/*` & `stages/*`). |
+| `server/infra/` | Pure OS/filesystem infrastructure (`process.js`, `fs-ops.js`, `fs-cache.js`). |
+| `server/db.js` *(barrel)* | Backwards-compatible SQLite facade over `server/db/{connection,schema,constants,serializers,repositories}.js` and `repos/{jobs,clips,hermes}.js`. |
+| `server/hermes.js` *(barrel)* | Facade over `server/hermes/{capabilities,memory,transcript,word-snap,heuristics,probe,preflight,calibration,json-extract,prompt,chapters,select,cli}.js`. |
+| `server/pipeline.js` *(barrel)* | Facade over `server/pipeline/{queue,resources,framing,media,probe,progress,reconcile,reconcile-fs,seek-guard,signals.js,stages.js}` (`signals/*` & `stages/*`, including `stages/{score,render-clip}.js`). |
 | `scripts/` | Python workers for multi-threaded Faster-Whisper (`transcribe.py`) and PyAV/NumPy dynamic subject framing (`analyze_framing.py`). |
-| `server/http/` | HTTP constants, typed errors (`errors.js`), input validators (`validators.js`), origin/token security (`security.js`), streaming/static I/O (`io.js`), interactive render coordinator, and domain routers (`routes/{jobs*,clips,system}.js`). |
+| `server/http/` | HTTP constants, typed errors (`errors.js`), input validators (`validators.js`), origin/token security (`security.js`), streaming/static I/O (`io.js`), interactive render coordinator, and domain routers (`routes/{jobs*,clips,storage,system}.js`). |
 
 ### Frontend (`src/`)
 
 | Directory | Responsibility |
 |---|---|
-| `src/types/domain.ts` | Shared domain TypeScript interfaces (`Job`, `Clip`, `Stage`, `SignalOverview`, `Health`, etc.). |
-| `src/lib/` | Low-level fetch/upload helpers (`http.ts`, `jobsApi.ts`), formatting utilities (`format.ts`), and `api.ts` barrel. |
+| `src/types/` | Split domain TypeScript modules (`hermes.ts`, `jobs.ts`, `storage.ts`, `system.ts`) re-exported from `src/types/domain.ts`. |
+| `src/lib/` | Low-level HTTP/upload (`http.ts`), domain API modules (`jobsApi.ts`, `storageApi.ts`, `systemApi.ts`), pure selectors (`clipStats.ts`), formatting utilities (`format.ts`), and `api.ts` barrel. |
 | `src/hooks/` | State/polling hooks (`usePolling.ts`, `useJobDetail.ts`). |
-| `src/components/ui/` | Reusable display primitives (`Field`, `ScoreRing`, `StatusBanner`). |
-| `src/components/jobs/` | Job-specific components decomposed by sub-feature (`new/*` form steps, `card/*` clip panes & trim controls, timelines, filters, modals). |
+| `src/components/ui/` | Reusable display primitives (`Field`, `Primitives`, `ScoreRing`, `StatusBanner`). |
+| `src/components/jobs/` | Job-specific components decomposed by sub-feature (`new/*` form steps, `card/*` clip panes & trim controls, `JobListRow`, `JobDetailHeader`, `JobStoragePanel`, timelines, filters, modals). |
 | `src/pages/` | Thin route views (`Dashboard`, `NewJob`, `JobDetail`, `Hermes`, `Setup`) composing hooks + components. |
 
 ### Tests (`tests/`)

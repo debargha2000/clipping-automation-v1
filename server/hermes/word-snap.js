@@ -87,3 +87,35 @@ export function snapBoundsToWords({ start, end, dur, minLen = 8, maxLen = 58, se
     end: Number(bestEnd.toFixed(2)),
   };
 }
+
+export function snapBoundariesToSegments(start, end, { dur, minLen, maxLen, segments, words }) {
+  const wordSnapped = snapBoundsToWords({ start, end, dur, minLen, maxLen, segments, words });
+  if (wordSnapped) return wordSnapped;
+  if (!segments || segments.length === 0) return { start, end };
+  let nextStart = start;
+  let nextEnd = end;
+
+  let nearestStart = null;
+  let nearestStartDist = Infinity;
+  let nearestEnd = null;
+  let nearestEndDist = Infinity;
+
+  for (const s of segments) {
+    const sv = Number(s.start_sec ?? s.start);
+    const ds = Math.abs(sv - nextStart);
+    if (ds <= 2.5 && ds < nearestStartDist) { nearestStart = sv; nearestStartDist = ds; }
+    const ev = Number(s.end_sec ?? s.end);
+    const de = Math.abs(ev - nextEnd);
+    if (de <= 2.5 && de < nearestEndDist) { nearestEnd = ev; nearestEndDist = de; }
+  }
+
+  if (nearestStart !== null) {
+    const sVal = Math.max(0, nearestStart - 0.15);
+    if (nextEnd - sVal >= minLen) nextStart = sVal;
+  }
+  if (nearestEnd !== null) {
+    const eVal = Math.min(dur, nearestEnd + 0.25);
+    if (eVal - nextStart >= minLen && eVal - nextStart <= maxLen) nextEnd = eVal;
+  }
+  return { start: nextStart, end: nextEnd };
+}

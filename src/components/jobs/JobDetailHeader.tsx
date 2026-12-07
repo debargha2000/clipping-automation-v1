@@ -1,0 +1,156 @@
+import { Link } from 'react-router-dom';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Download,
+  Loader2,
+  Pause,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
+import {
+  isJobActive,
+  isJobLocked,
+  jobDiscoverySummary,
+  jobRenderPolicySummary,
+  jobStatusChipClass,
+  type ClipStatsSummary,
+  type HermesRun,
+  type Job,
+} from '../../lib/api';
+import { StatusChip } from '../ui/Primitives';
+
+export function JobDetailHeader({
+  job,
+  hermesRun,
+  hasTranscript,
+  clipsCount,
+  stats,
+  batchFilter,
+  busyAction,
+  onPause,
+  onResume,
+  onRetry,
+  onCancel,
+  onRescore,
+  onRemove,
+}: {
+  job: Job;
+  hermesRun?: HermesRun;
+  hasTranscript: boolean;
+  clipsCount: number;
+  stats: ClipStatsSummary;
+  batchFilter: number | 'all';
+  busyAction: string | null;
+  onPause: () => void;
+  onResume: () => void;
+  onRetry: (stage?: string) => void;
+  onCancel: () => void;
+  onRescore: () => void;
+  onRemove: () => void;
+}) {
+  const locked = isJobLocked(job.status);
+  const metaChips = [
+    `preset · ${job.preset}`,
+    `reframe · ${job.reframe_mode}`,
+    jobDiscoverySummary(job),
+    jobRenderPolicySummary(job),
+    `captions · ${job.subtitle_style || 'karaoke'}`,
+    `reasoning · ${job.hermes_reasoning || 'medium'}`,
+    ...(job.duration_sec ? [`${job.duration_sec.toFixed(1)}s source`] : []),
+  ];
+
+  return (
+    <div>
+      <Link to="/" className="text-xs mono text-[var(--color-ink-mute)] hover:text-[var(--color-ink)] inline-flex items-center gap-1">
+        <ArrowLeft size={12} /> all jobs
+      </Link>
+      <div className="flex flex-wrap items-start justify-between gap-6 mt-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-3 flex-wrap">
+            <h1 className="serif text-4xl text-[var(--color-ink)] truncate">{job.title}</h1>
+            <span className={jobStatusChipClass(job.status)}>{job.status} · {job.current_stage}</span>
+          </div>
+          <div className="mono text-xs text-[var(--color-ink-mute)] mt-1 truncate">{job.stream_url}</div>
+          <div className="mt-3 flex flex-wrap gap-2 items-center">
+            {metaChips.map(label => (
+              <StatusChip key={label} tone="neutral">{label}</StatusChip>
+            ))}
+            {hermesRun && (
+              <StatusChip tone={hermesRun.mode === 'hermes_cli' ? 'accent' : 'warn'} title={hermesRun.error || undefined}>
+                <Sparkles size={10} />{' '}
+                {hermesRun.mode === 'hermes_cli'
+                  ? `Hermes CLI (${hermesRun.model || 'default'})`
+                  : `Heuristic fallback${hermesRun.error ? ` · ${hermesRun.error}` : ''}`}
+              </StatusChip>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {isJobActive(job.status) && (
+            <button className="btn btn-ghost" disabled={busyAction === 'pause'} onClick={onPause}>
+              {busyAction === 'pause' ? <Loader2 size={14} className="animate-spin" /> : <Pause size={14} />}
+              Pause
+            </button>
+          )}
+          {job.status === 'paused' && (
+            <button className="btn btn-primary" disabled={busyAction === 'resume'} onClick={onResume}>
+              {busyAction === 'resume' ? <Loader2 size={14} className="animate-spin" /> : <Play size={14} />}
+              Resume job
+            </button>
+          )}
+          {(job.status === 'failed' || job.status === 'cancelled') && (
+            <button className="btn btn-primary" disabled={busyAction === 'retry'} onClick={() => onRetry()}>
+              {busyAction === 'retry' ? <Loader2 size={14} className="animate-spin" /> : <RotateCcw size={14} />}
+              Retry {job.status === 'cancelled' ? 'job' : 'failed stage'}
+            </button>
+          )}
+          {locked && (
+            <button className="btn btn-danger" disabled={busyAction === 'cancel'} onClick={onCancel}>
+              {busyAction === 'cancel' ? <Loader2 size={14} className="animate-spin" /> : <AlertTriangle size={14} />}
+              Cancel job
+            </button>
+          )}
+          {!locked && hasTranscript && (
+            <button
+              className={hermesRun?.mode === 'heuristic_fallback' ? 'btn btn-primary' : 'btn btn-ghost'}
+              disabled={busyAction === 'retry'}
+              onClick={() => onRetry('score')}
+            >
+              {busyAction === 'retry' ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
+              {hermesRun?.mode === 'heuristic_fallback' ? 'Retry Hermes AI selection' : 'Re-run Hermes AI'}
+            </button>
+          )}
+          {clipsCount > 0 && (
+            <button className="btn btn-ghost" disabled={busyAction === 'rescore'} onClick={onRescore}>
+              <RefreshCw size={14} className={busyAction === 'rescore' ? 'animate-spin' : ''} /> Apply feedback weights
+            </button>
+          )}
+          {stats.rendered > 0 && (
+            <a
+              className="btn btn-primary"
+              href={`/api/jobs/${job.id}/batch?scope=all${batchFilter !== 'all' ? `&batch=${batchFilter}` : ''}`}
+            >
+              <Download size={14} /> Download batch (.zip)
+            </a>
+          )}
+          {stats.approved > 0 && stats.rendered > 0 && (
+            <a
+              className="btn btn-ghost"
+              href={`/api/jobs/${job.id}/batch?scope=approved${batchFilter !== 'all' ? `&batch=${batchFilter}` : ''}`}
+            >
+              <Download size={14} /> Approved only ({stats.approved})
+            </a>
+          )}
+          <button className="btn btn-danger" onClick={onRemove} title="Delete job">
+            <Trash2 size={14} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

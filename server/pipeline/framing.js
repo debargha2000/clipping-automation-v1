@@ -80,10 +80,15 @@ export async function resolveVideoDecodeArgs() {
   return hw.hasCudaDecode && hw.hasNvenc ? ['-hwaccel', 'cuda'] : [];
 }
 
+export function resolveCpuFallbackArgs(renderThreads = 0) {
+  const threadFlags = renderThreads > 0 ? ['-threads', String(renderThreads)] : [];
+  return ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-pix_fmt', 'yuv420p', ...threadFlags];
+}
+
 export async function resolveVideoEncoderArgs({ renderThreads = 0 } = {}) {
   const pref = getConfig().media.encoder;
   const threadFlags = renderThreads > 0 ? ['-threads', String(renderThreads)] : [];
-  const cpuArgs = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-pix_fmt', 'yuv420p', ...threadFlags];
+  const cpuArgs = resolveCpuFallbackArgs(renderThreads);
   if (pref === 'cpu') return cpuArgs;
 
   if (_hwEncoderCache == null) {

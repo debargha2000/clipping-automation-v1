@@ -1,20 +1,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { getJobBundle, updateStage } from '../../db/repositories.js';
-import { promoteRenderedFile, removeFileDeferred } from '../../infra/process.js';
+import { getJobBundle, updateClipRenderState, updateStage } from '../../db/repositories.js';
 import { analyzeDynamicCrop } from '../framing.js';
-import { renderSingleClip, selectClipsToRender } from '../media.js';
+import { selectClipsToRender } from '../media.js';
 import { formatEta } from '../progress.js';
-import { runWithConcurrencyPool, serializeRenderTask } from '../queue.js';
+import { runWithConcurrencyPool } from '../queue.js';
 import { computeResourcePlan } from '../resources.js';
+import { renderAndPromoteClip } from './render-clip.js';
 
-export async function executeRenderStage({ db, jobId, jobDir, sourcePath, act, registerChild }) {
-  const { clips, job: latestJob } = getJobBundle(db, jobId);
+export async function executeRenderStage({ db, jobId, jobDir, act, registerChild }) {
+  const { clips, job: latestJob } = getJobBundle(db, jobId, { includeTranscript: false, includeRuns: false });
   if (clips.length === 0) return 'No clips above threshold to render.';
 
   const clipsDir = path.join(jobDir, 'clips');
   fs.mkdirSync(clipsDir, { recursive: true });
-  const updClip = db.prepare(`UPDATE clips SET render_status = ?, render_path = ?, render_url = ?, error_message = ? WHERE id = ?`);
 
   const toRenderIds = selectClipsToRender(clips, latestJob);
   const targetClips = clips.filter(c => toRenderIds.has(c.id));
@@ -22,7 +21,7 @@ export async function executeRenderStage({ db, jobId, jobDir, sourcePath, act, r
   for (const clip of clips) {
     if (!toRenderIds.has(clip.id)) {
       const hasValidRender = clip.render_status === 'rendered' && clip.render_path && fs.existsSync(clip.render_path) && fs.statSync(clip.render_path).size > 0;
-      if (!hasValidRender) updClip.run('not_rendered', null, null, null, clip.id);
+      if (!hasValidRender) updateClipRenderState(db, clip.id, { render_status: 'not_rendered', render_path: null, render_url: null, error_message: null });
     }
   }
   if (toRenderIds.size === 0) {
@@ -37,14 +36,11 @@ export async function executeRenderStage({ db, jobId, jobDir, sourcePath, act, r
   if (needsFraming && pendingClips.length > 0) {
     let framingDone = 0;
     const frameStartAt = Date.now();
-    updateStage(db, jobId, 'render', {
-      progress: 5,
-      note: `Analyzing subject framing 0/${pendingClips.length} (${plan.framingWorkers}x CPU workers)…`,
-    });
+    updateStage(db, jobId, 'render', { progress: 5, note: `Analyzing subject framing 0/${pendingClips.length} (${plan.framingWorkers}x CPU workers)…` });
     await runWithConcurrencyPool(pendingClips, plan.framingWorkers, async clip => {
       if (act.cancelled || act.pauseRequested) return;
       const cp = await analyzeDynamicCrop({
-        sourcePath,
+        sourcePath: latestJob.source_path,
         startSec: Math.max(0, Number(clip.start_sec)),
         durationSec: Math.max(1, Number(clip.end_sec) - Math.max(0, Number(clip.start_sec))),
         videoWidth: latestJob.video_width,
@@ -72,9 +68,7 @@ export async function executeRenderStage({ db, jobId, jobDir, sourcePath, act, r
   let completedCount = targetClips.length - pendingClips.length;
   let renderedCount = completedCount;
   for (const c of targetClips) {
-    if (c.render_status === 'rendered' && c.render_path && fs.existsSync(c.render_path)) {
-      clipRatios.set(c.id, 1);
-    }
+    if (c.render_status === 'rendered' && c.render_path && fs.existsSync(c.render_path)) clipRatios.set(c.id, 1);
   }
   const failures = [];
   let firstError = null;
@@ -88,75 +82,51 @@ export async function executeRenderStage({ db, jobId, jobDir, sourcePath, act, r
     const totalFrac = Math.max(0, Math.min(1, sumRatio / targetClips.length));
     const pct = basePct + Math.round(totalFrac * renderSpan);
     const elapsedSec = Math.max(0.5, (now - renderStartAt) / 1000);
-    const activeSpeeds = [...clipSpeeds.values()].filter(v => Number.isFinite(v) && v > 0);
-    const aggSpeed = activeSpeeds.reduce((a, b) => a + b, 0);
+    const aggSpeed = [...clipSpeeds.values()].filter(v => Number.isFinite(v) && v > 0).reduce((a, b) => a + b, 0);
     const speedTxt = aggSpeed > 0 ? ` @ ${aggSpeed.toFixed(1)}x` : '';
-    const etaTxt = totalFrac > 0.04 && totalFrac < 1
-      ? ` · ETA ${formatEta(((1 - totalFrac) / totalFrac) * elapsedSec)}`
-      : '';
-    updateStage(db, jobId, 'render', {
-      progress: pct,
-      note: `Rendering ${completedCount}/${targetClips.length} clips (${plan.renderWorkers}x ${encoderTag}${speedTxt}${etaTxt})…`,
-    });
+    const etaTxt = totalFrac > 0.04 && totalFrac < 1 ? ` · ETA ${formatEta(((1 - totalFrac) / totalFrac) * elapsedSec)}` : '';
+    updateStage(db, jobId, 'render', { progress: pct, note: `Rendering ${completedCount}/${targetClips.length} clips (${plan.renderWorkers}x ${encoderTag}${speedTxt}${etaTxt})…` });
   };
 
   if (pendingClips.length > 0) {
     emitRenderProgress(true);
     await runWithConcurrencyPool(pendingClips, plan.renderWorkers, async clip => {
       if (act.cancelled || act.pauseRequested) return;
-      const outPath = path.join(clipsDir, `${clip.id}.mp4`);
-      const tmpPath = path.join(clipsDir, `${clip.id}.${Date.now()}.tmp.mp4`);
-      const prevPath = clip.render_path;
-      updClip.run('rendering', null, null, null, clip.id);
+      updateClipRenderState(db, clip.id, { render_status: 'rendering', render_path: null, render_url: null, error_message: null });
       try {
-        await serializeRenderTask(livePlan => renderSingleClip({
-          sourcePath,
+        const res = await renderAndPromoteClip({
+          db,
+          job: latestJob,
           clip,
-          outputPath: tmpPath,
-          subtitlePath: clip.subtitle_path,
-          videoWidth: latestJob.video_width,
-          videoHeight: latestJob.video_height,
-          reframeMode,
+          clipsDir,
           cropPlan: cropPlans.get(clip.id) || null,
-          renderThreads: livePlan?.ffmpegThreadsPerWorker || plan.ffmpegThreadsPerWorker,
           onChild: registerChild,
+          abortCheck: () => Boolean(act.cancelled || act.pauseRequested),
+          logTag: 'render-stage',
           onProgress: ({ ratio, speed }) => {
             clipRatios.set(clip.id, Math.max(0, Math.min(1, ratio)));
             const sNum = parseFloat(String(speed || ''));
             if (Number.isFinite(sNum) && sNum > 0) clipSpeeds.set(clip.id, sNum);
             emitRenderProgress(false);
           },
-        }));
-        if (act.cancelled || act.pauseRequested) {
-          void removeFileDeferred(tmpPath);
-          updClip.run('not_rendered', null, null, null, clip.id);
-          return;
-        }
-        const finalPath = await promoteRenderedFile(tmpPath, outPath, {
-          onPromoted: meta => {
-            if (meta.attemptsUsed > 1 || meta.strategy !== 'rename') {
-              console.info(`[render-stage] Promoted ${clip.id} -> ${path.basename(meta.finalPath)} (${meta.strategy}, attempts=${meta.attemptsUsed}, locks=${meta.lockCodes.join(',')})`);
-            }
-          },
         });
-        const publicUrl = `/media/jobs/${jobId}/clips/${path.basename(finalPath)}?v=${Date.now()}`;
-        if (prevPath && path.resolve(prevPath) !== path.resolve(finalPath)) {
-          void removeFileDeferred(prevPath);
+        if (res.aborted) {
+          updateClipRenderState(db, clip.id, { render_status: 'not_rendered', render_path: null, render_url: null, error_message: null });
+          return;
         }
         clipRatios.set(clip.id, 1);
         clipSpeeds.delete(clip.id);
-        updClip.run('rendered', finalPath, publicUrl, null, clip.id);
+        updateClipRenderState(db, clip.id, { render_status: 'rendered', render_path: res.finalPath, render_url: res.publicUrl, error_message: null });
         renderedCount++;
       } catch (err) {
-        void removeFileDeferred(tmpPath);
         if (act.cancelled || act.pauseRequested) {
-          updClip.run('not_rendered', null, null, null, clip.id);
+          updateClipRenderState(db, clip.id, { render_status: 'not_rendered', render_path: null, render_url: null, error_message: null });
           throw err;
         }
         firstError ||= err.message;
         clipRatios.set(clip.id, 1);
         clipSpeeds.delete(clip.id);
-        updClip.run('failed', null, null, err.message, clip.id);
+        updateClipRenderState(db, clip.id, { render_status: 'failed', render_path: null, render_url: null, error_message: err.message });
         failures.push(clip.id);
       } finally {
         if (!act.cancelled && !act.pauseRequested) {

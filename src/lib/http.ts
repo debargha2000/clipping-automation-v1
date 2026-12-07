@@ -2,15 +2,22 @@ export function errMsg(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-/**
- * Token for mutating API calls when the server enforces CLIPSMITH_TOKEN.
- * Checks HTML-injected runtime token first, then build/dev env token.
- */
-export function clipSmithToken(): string | undefined {
+/** Token for mutating API calls when the server enforces CLIPSMITH_TOKEN. */
+function clipSmithToken(): string | undefined {
   const injected = (window as unknown as { __CLIPSMITH_TOKEN__?: string }).__CLIPSMITH_TOKEN__;
   if (injected) return injected;
   const fromEnv = import.meta.env.VITE_CLIPSMITH_TOKEN as string | undefined;
   return fromEnv || undefined;
+}
+
+function parseResponseError(text: string, statusText: string): string {
+  if (!text) return statusText;
+  try {
+    const parsed = JSON.parse(text) as { error?: string };
+    return parsed.error || text;
+  } catch {
+    return text;
+  }
 }
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
@@ -23,17 +30,21 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
 
   const res = await fetch(path, { ...init, headers });
   if (!res.ok) {
-    let msg = res.statusText;
-    const text = await res.text();
-    try {
-      const parsed = JSON.parse(text);
-      msg = parsed.error || text;
-    } catch {
-      if (text) msg = text;
-    }
-    throw new Error(msg);
+    throw new Error(parseResponseError(await res.text(), res.statusText));
   }
   return res.json();
+}
+
+export function jsonRequest<T>(
+  path: string,
+  method: 'POST' | 'PUT' | 'DELETE',
+  body: unknown = {}
+): Promise<T> {
+  return api<T>(path, { method, body: JSON.stringify(body) });
+}
+
+export function postJson<T>(path: string, body: unknown = {}): Promise<T> {
+  return jsonRequest<T>(path, 'POST', body);
 }
 
 export function uploadVideoFile(
@@ -61,12 +72,7 @@ export function uploadVideoFile(
           reject(new Error('Invalid upload response'));
         }
       } else {
-        try {
-          const parsed = JSON.parse(xhr.responseText);
-          reject(new Error(parsed.error || xhr.statusText));
-        } catch {
-          reject(new Error(xhr.responseText || xhr.statusText));
-        }
+        reject(new Error(parseResponseError(xhr.responseText, xhr.statusText)));
       }
     };
     xhr.onerror = () => reject(new Error('Network error while uploading file'));

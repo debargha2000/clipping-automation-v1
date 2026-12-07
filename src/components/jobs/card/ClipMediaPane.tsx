@@ -1,7 +1,43 @@
+import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { AlertTriangle, Clock, Film, Loader2, Play, RotateCcw, Scissors } from 'lucide-react';
 import type { Clip } from '../../../lib/api';
 import { ScoreRing } from '../../ui/ScoreRing';
+
+function MediaErrorPane({
+  message,
+  primaryLabel,
+  primaryIcon,
+  primaryDisabled,
+  onPrimary,
+  secondaryLabel,
+  secondaryIcon,
+  onSecondary,
+}: {
+  message: string;
+  primaryLabel: string;
+  primaryIcon: ReactNode;
+  primaryDisabled?: boolean;
+  onPrimary: () => void;
+  secondaryLabel: string;
+  secondaryIcon: ReactNode;
+  onSecondary: () => void;
+}) {
+  return (
+    <>
+      <AlertTriangle size={22} className="mx-auto text-[var(--color-danger)]" />
+      <div className="mono text-xs text-[var(--color-danger)]">{message}</div>
+      <div className="flex flex-col gap-2 pt-1">
+        <button type="button" className="btn btn-primary text-xs py-1.5 px-3 justify-center" disabled={primaryDisabled} onClick={onPrimary}>
+          {primaryIcon} {primaryLabel}
+        </button>
+        <button type="button" className="btn btn-ghost text-xs py-1 px-3 justify-center" onClick={onSecondary}>
+          {secondaryIcon} {secondaryLabel}
+        </button>
+      </div>
+    </>
+  );
+}
 
 export function ClipMediaPane({
   jobId,
@@ -31,18 +67,23 @@ export function ClipMediaPane({
       : '';
   const hasMediaErr = Boolean(activeKey) && mediaErrKey === activeKey;
 
+  const renderVideo = (key: string, src: string, autoPlay = false) => (
+    <video
+      key={key}
+      src={src}
+      controls
+      autoPlay={autoPlay}
+      playsInline
+      preload="metadata"
+      onError={() => setMediaErrKey(activeKey)}
+      className="w-full h-full object-contain bg-black"
+    />
+  );
+
   return (
     <div className="relative aspect-[9/16] max-h-[360px] bg-[#060709] border-b border-[var(--color-line)] overflow-hidden flex items-center justify-center">
       {clip.render_status === 'rendered' && clip.render_url && !hasMediaErr ? (
-        <video
-          key={clip.render_url}
-          src={clip.render_url}
-          controls
-          playsInline
-          preload="metadata"
-          onError={() => setMediaErrKey(activeKey)}
-          className="w-full h-full object-contain bg-black"
-        />
+        renderVideo(clip.render_url, clip.render_url)
       ) : clip.render_status === 'rendering' || rerendering ? (
         <div className="p-6 text-center space-y-2">
           <Loader2 size={24} className="mx-auto animate-spin text-[var(--color-warn)]" />
@@ -50,56 +91,45 @@ export function ClipMediaPane({
         </div>
       ) : hasMediaErr && clip.render_status === 'rendered' ? (
         <div className="p-5 text-center space-y-3 max-w-[260px]">
-          <AlertTriangle size={22} className="mx-auto text-[var(--color-danger)]" />
-          <div className="mono text-xs text-[var(--color-danger)]">Rendered MP4 failed to load in browser.</div>
-          <div className="flex flex-col gap-2 pt-1">
-            <button type="button" className="btn btn-primary text-xs py-1.5 px-3 justify-center" disabled={rerendering} onClick={onTriggerRender}>
-              <RotateCcw size={13} /> Re-render 9:16 MP4
-            </button>
-            <button type="button" className="btn btn-ghost text-xs py-1 px-3 justify-center" onClick={() => setMediaErrKey(null)}>
-              <Play size={12} /> Retry playback
-            </button>
-          </div>
+          <MediaErrorPane
+            message="Rendered MP4 failed to load in browser."
+            primaryLabel="Re-render 9:16 MP4"
+            primaryIcon={<RotateCcw size={13} />}
+            primaryDisabled={rerendering}
+            onPrimary={onTriggerRender}
+            secondaryLabel="Retry playback"
+            secondaryIcon={<Play size={12} />}
+            onSecondary={() => setMediaErrKey(null)}
+          />
         </div>
       ) : previewSource && !hasMediaErr ? (
-        <video
-          key={`src:${clip.id}:${startSec}:${endSec}`}
-          src={`/api/jobs/${jobId}/source#t=${startSec.toFixed(2)},${endSec.toFixed(2)}`}
-          controls
-          autoPlay
-          playsInline
-          preload="metadata"
-          onError={() => setMediaErrKey(activeKey)}
-          className="w-full h-full object-contain bg-black"
-        />
+        renderVideo(`src:${clip.id}:${startSec}:${endSec}`, `/api/jobs/${jobId}/source#t=${startSec.toFixed(2)},${endSec.toFixed(2)}`, true)
       ) : previewSource && hasMediaErr ? (
         <div className="p-5 text-center space-y-3 max-w-[260px]">
-          <AlertTriangle size={22} className="mx-auto text-[var(--color-danger)]" />
-          <div className="mono text-xs text-[var(--color-danger)]">Raw source preview unavailable in browser; render 9:16 MP4 instead.</div>
-          <div className="flex flex-col gap-2 pt-1">
-            <button type="button" className="btn btn-primary text-xs py-1.5 px-3 justify-center" disabled={rerendering} onClick={onTriggerRender}>
-              <Film size={13} /> Render 9:16 MP4
-            </button>
-            <button type="button" className="btn btn-ghost text-xs py-1 px-3 justify-center" onClick={() => setMediaErrKey(null)}>
-              <RotateCcw size={12} /> Retry preview
-            </button>
-          </div>
+          <MediaErrorPane
+            message="Raw source preview unavailable in browser; render 9:16 MP4 instead."
+            primaryLabel="Render 9:16 MP4"
+            primaryIcon={<Film size={13} />}
+            primaryDisabled={rerendering}
+            onPrimary={onTriggerRender}
+            secondaryLabel="Retry preview"
+            secondaryIcon={<RotateCcw size={12} />}
+            onSecondary={() => setMediaErrKey(null)}
+          />
         </div>
       ) : (
         <div className="p-5 text-center space-y-3 max-w-[260px]">
           {clip.render_status === 'failed' ? (
-            <>
-              <AlertTriangle size={22} className="mx-auto text-[var(--color-danger)]" />
-              <div className="mono text-xs text-[var(--color-danger)]">{clip.error_message || 'Render failed'}</div>
-              <div className="flex flex-col gap-2 pt-1">
-                <button type="button" className="btn btn-primary text-xs py-1.5 px-3 justify-center" disabled={rerendering} onClick={onTriggerRender}>
-                  <RotateCcw size={13} /> Retry render
-                </button>
-                <button type="button" className="btn btn-ghost text-xs py-1 px-3 justify-center" onClick={onEnablePreview}>
-                  <Play size={12} /> Preview raw segment
-                </button>
-              </div>
-            </>
+            <MediaErrorPane
+              message={clip.error_message || 'Render failed'}
+              primaryLabel="Retry render"
+              primaryIcon={<RotateCcw size={13} />}
+              primaryDisabled={rerendering}
+              onPrimary={onTriggerRender}
+              secondaryLabel="Preview raw segment"
+              secondaryIcon={<Play size={12} />}
+              onSecondary={onEnablePreview}
+            />
           ) : isUnrendered ? (
             <>
               <div className="mono text-[10px] uppercase tracking-widest text-[var(--color-accent-2)]">

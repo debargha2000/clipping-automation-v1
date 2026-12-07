@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { runProcess } from '../../infra/process.js';
+import { readJsonSafe, removeFileSafeSync, runProcess } from '../../infra/process.js';
 import { formatEta } from '../progress.js';
 
 /**
@@ -33,7 +33,7 @@ export async function runParallelWhisper({
     try {
       for (const f of fs.readdirSync(path.dirname(transcriptJsonPath))) {
         if (f.startsWith('transcript') && (f.endsWith('.partial.json') || f.includes('_shard_'))) {
-          try { fs.unlinkSync(path.join(path.dirname(transcriptJsonPath), f)); } catch {}
+          removeFileSafeSync(path.join(path.dirname(transcriptJsonPath), f));
         }
       }
     } catch {}
@@ -96,17 +96,15 @@ export async function runParallelWhisper({
   await Promise.all(
     shards.map(async sh => {
       checkAbort();
-      if (resume && fs.existsSync(sh.outPath)) {
-        try {
-          const existing = JSON.parse(fs.readFileSync(sh.outPath, 'utf8'));
-          if (Array.isArray(existing?.segments)) {
-            shardPct[sh.idx] = 100;
-            doneShards++;
-            const avg = Math.round(shardPct.reduce((a, b) => a + b, 0) / workerCount);
-            onProgress?.(avg, `Reused shard ${sh.idx + 1}/${workerCount} (${avg}%)`);
-            return;
-          }
-        } catch {}
+      if (resume) {
+        const existing = readJsonSafe(sh.outPath, null);
+        if (Array.isArray(existing?.segments)) {
+          shardPct[sh.idx] = 100;
+          doneShards++;
+          const avg = Math.round(shardPct.reduce((a, b) => a + b, 0) / workerCount);
+          onProgress?.(avg, `Reused shard ${sh.idx + 1}/${workerCount} (${avg}%)`);
+          return;
+        }
       }
       const res = await runProcess(
         python,
@@ -167,8 +165,8 @@ export async function runParallelWhisper({
   };
   fs.writeFileSync(transcriptJsonPath, JSON.stringify(combined, null, 2), 'utf8');
   for (const p of shardPaths) {
-    try { if (fs.existsSync(p)) fs.unlinkSync(p); } catch {}
-    try { if (fs.existsSync(p + '.partial.json')) fs.unlinkSync(p + '.partial.json'); } catch {}
+    removeFileSafeSync(p);
+    removeFileSafeSync(p + '.partial.json');
   }
   return combined;
 }

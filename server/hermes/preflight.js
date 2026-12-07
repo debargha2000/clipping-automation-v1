@@ -20,7 +20,7 @@ export function classifyHermesFailure(errOrMessage) {
   return { kind: 'cli_error', label: 'CLI error', shouldSwitchToDefault: true, message: msg };
 }
 
-export function pickLightestReasoning(model, fallback = 'medium') {
+function pickLightestReasoning(model, fallback = 'medium') {
   const caps = resolveModelReasoningCaps(model);
   const efforts = Array.isArray(caps?.supportedEfforts) ? caps.supportedEfforts : [];
   for (const cand of ['none', 'minimal', 'low', 'medium']) {

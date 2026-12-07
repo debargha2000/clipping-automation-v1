@@ -19,14 +19,6 @@ export function isJobActive(jobId) {
   return ACTIVE.has(jobId) || WAIT_QUEUE.some(item => item.jobId === jobId);
 }
 
-export function isClipRendering(clipId) {
-  return ACTIVE_CLIP_RENDERS.has(clipId);
-}
-
-export function getQueueStats() {
-  return { queued: WAIT_QUEUE.length, active: ACTIVE.size };
-}
-
 /**
  * Drain WAIT_QUEUE and pause (default) or abort all active pipeline child processes on shutdown.
  */
@@ -91,23 +83,27 @@ function killActiveChildren(active) {
   }
 }
 
-/**
- * Pause a queued or running job while preserving downloaded .part files and stage checkpoints.
- */
-export function pauseJob(db, jobId) {
+function stopQueuedOrActive(db, jobId, { queuedStatus, queuedErr = null, flag }) {
   const qi = WAIT_QUEUE.findIndex(item => item.jobId === jobId);
   if (qi !== -1) {
     WAIT_QUEUE.splice(qi, 1);
-    updateJob(db, jobId, { status: 'paused', error_message: null });
+    updateJob(db, jobId, { status: queuedStatus, error_message: queuedErr });
     return { ok: true, where: 'queued', done: Promise.resolve() };
   }
   const active = ACTIVE.get(jobId);
   if (active) {
-    active.pauseRequested = true;
+    active[flag] = true;
     killActiveChildren(active);
     return { ok: true, where: 'active', done: active.done };
   }
-  return { ok: false, where: null, done: Promise.resolve() };
+  return null;
+}
+
+/**
+ * Pause a queued or running job while preserving downloaded .part files and stage checkpoints.
+ */
+export function pauseJob(db, jobId) {
+  return stopQueuedOrActive(db, jobId, { queuedStatus: 'paused', flag: 'pauseRequested' }) || { ok: false, where: null, done: Promise.resolve() };
 }
 
 /**
@@ -115,22 +111,13 @@ export function pauseJob(db, jobId) {
  * resolves once the active pipeline unwinds cleanly.
  */
 export function cancelJob(db, jobId) {
-  const qi = WAIT_QUEUE.findIndex(item => item.jobId === jobId);
-  if (qi !== -1) {
-    WAIT_QUEUE.splice(qi, 1);
-    updateJob(db, jobId, {
-      status: 'cancelled',
-      error_message: 'Cancelled by user before it started.',
-    });
-    return { ok: true, where: 'queued', done: Promise.resolve() };
-  }
-  const active = ACTIVE.get(jobId);
-  if (active) {
-    active.cancelled = true;
-    killActiveChildren(active);
-    return { ok: true, where: 'active', done: active.done };
-  }
-  const row = db.prepare('SELECT status, current_stage FROM jobs WHERE id = ?').get(jobId);
+  const stopped = stopQueuedOrActive(db, jobId, {
+    queuedStatus: 'cancelled',
+    queuedErr: 'Cancelled by user before it started.',
+    flag: 'cancelled',
+  });
+  if (stopped) return stopped;
+  const row = db.prepare('SELECT status FROM jobs WHERE id = ?').get(jobId);
   if (row?.status === 'paused') {
     db.prepare(`
       UPDATE pipeline_stages SET status = 'failed', error = 'Cancelled by user'

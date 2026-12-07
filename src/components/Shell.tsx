@@ -1,7 +1,8 @@
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { Activity, Scissors, Sparkles, Settings2, Plus } from 'lucide-react';
 import { ReactNode, useEffect, useState } from 'react';
-import { api } from '../lib/api';
+import { seedHermesRequest } from '../lib/api';
+import { StatusChip } from './ui/Primitives';
 
 export default function Shell({ children }: { children: ReactNode }) {
   const loc = useLocation();
@@ -9,7 +10,7 @@ export default function Shell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (sessionStorage.getItem('hermes_seeded') === '1') return;
-    api<{ inserted?: number }>('/api/seed-hermes', { method: 'POST', body: JSON.stringify({}) })
+    seedHermesRequest()
       .then(j => {
         sessionStorage.setItem('hermes_seeded', '1');
         if (j?.inserted) setSeeded(`+${j.inserted} baseline heuristics`);
@@ -58,9 +59,7 @@ export default function Shell({ children }: { children: ReactNode }) {
           </nav>
 
           <div className="ml-auto flex items-center gap-3">
-            {seeded && (
-              <span className="chip bg-[#111a0f] text-[var(--color-accent)] border border-[#1e3515]">{seeded}</span>
-            )}
+            {seeded && <StatusChip tone="accent">{seeded}</StatusChip>}
             {loc.pathname !== '/new' && (
               <Link to="/new" className="btn btn-primary">
                 <Plus size={14}/> New job

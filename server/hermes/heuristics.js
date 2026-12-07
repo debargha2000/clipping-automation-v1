@@ -2,42 +2,11 @@ import { scoreWindowMultimodalAlignment } from '../pipeline/signals.js';
 import { ALLOWED_TAGS, buildHookFromText, inferTagsFromText, scoreClipWithMemory } from './memory.js';
 import {
   buildExcerptForWindow,
+  computeClipWindowBounds,
   dedupeRankedWindows,
   fmtTime,
 } from './transcript.js';
-import { extractSortedWords, snapBoundsToWords } from './word-snap.js';
-
-function snapBoundariesToSegments(start, end, { dur, minLen, maxLen, segments, words }) {
-  const wordSnapped = snapBoundsToWords({ start, end, dur, minLen, maxLen, segments, words });
-  if (wordSnapped) return wordSnapped;
-  if (!segments || segments.length === 0) return { start, end };
-  let nextStart = start;
-  let nextEnd = end;
-
-  let nearestStart = null;
-  let nearestStartDist = Infinity;
-  let nearestEnd = null;
-  let nearestEndDist = Infinity;
-
-  for (const s of segments) {
-    const sv = Number(s.start_sec ?? s.start);
-    const ds = Math.abs(sv - nextStart);
-    if (ds <= 2.5 && ds < nearestStartDist) { nearestStart = sv; nearestStartDist = ds; }
-    const ev = Number(s.end_sec ?? s.end);
-    const de = Math.abs(ev - nextEnd);
-    if (de <= 2.5 && de < nearestEndDist) { nearestEnd = ev; nearestEndDist = de; }
-  }
-
-  if (nearestStart !== null) {
-    const sVal = Math.max(0, nearestStart - 0.15);
-    if (nextEnd - sVal >= minLen) nextStart = sVal;
-  }
-  if (nearestEnd !== null) {
-    const eVal = Math.min(dur, nearestEnd + 0.25);
-    if (eVal - nextStart >= minLen && eVal - nextStart <= maxLen) nextEnd = eVal;
-  }
-  return { start: nextStart, end: nextEnd };
-}
+import { snapBoundariesToSegments } from './word-snap.js';
 
 export function selectClipsHeuristicFallback({
   segments,
@@ -184,12 +153,9 @@ export function normalizeCandidates({
   multimodalProfile = null,
   maxLenOverride = null,
 }) {
-  const dur = Math.max(2, Number(durationSec) || 30);
-  const count = Math.max(1, Math.min(200, Number(targetCount) || 3));
-  const divisor = Math.max(2, Math.min(count, Math.floor(dur / 4) || 2));
-  const minLen = Math.min(dur, dur < 30 ? Math.max(2, Math.floor((dur * 0.78) / divisor)) : 10);
-  const maxLen = maxLenOverride ?? Math.min(58, dur);
-  const words = extractSortedWords(segments);
+  const { dur, count, minLen, maxLen: baseMax } = computeClipWindowBounds({ durationSec, targetCount, isAllBest: minScore > 0 });
+  const maxLen = maxLenOverride ?? baseMax;
+  const words = null;
 
   const cleaned = [];
   for (const item of rawCandidates || []) {

@@ -22,8 +22,6 @@ export {
   selectClipsHeuristicFallback,
 } from './hermes/heuristics.js';
 export {
-  ALL_REASONING_LEVELS,
-  VALID_REASONING_SET,
   listHermesModelsWithCaps,
   loadHermesCapabilitiesCatalog,
   resolveModelProvider,
@@ -31,7 +29,7 @@ export {
 } from './hermes/capabilities.js';
 export { buildHermesCliArgs, extractJsonArray, isHermesModelAccessError } from './hermes/prompt.js';
 export { classifyHermesFailure, preflightHermesModel } from './hermes/preflight.js';
-export { compareScoringModels, computeTimelineBuckets, scoreClipCalibrated } from './hermes/calibration.js';
+export { compareScoringModels } from './hermes/calibration.js';
 export {
   probeHermesCli,
   selectClipsWithHermes,

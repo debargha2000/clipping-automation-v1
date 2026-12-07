@@ -1,5 +1,11 @@
 import { CheckCircle2, Link2, Upload } from 'lucide-react';
+import { formatBytes } from '../../../lib/api';
 import { Field } from '../../ui/Field';
+
+const SOURCE_TYPES = [
+  { key: 'file' as const, icon: Upload, label: 'Local video file', sub: 'MP4, MOV, MKV, WebM' },
+  { key: 'url' as const, icon: Link2, label: 'Permitted VOD URL', sub: 'Finished VOD via yt-dlp' },
+];
 
 export function JobSourceForm({
   sourceType,
@@ -28,36 +34,28 @@ export function JobSourceForm({
     <>
       <Field label="Source input">
         <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={() => onSourceTypeChange('file')}
-            className={`p-3 rounded-lg border text-left transition-colors flex items-center gap-2 ${
-              sourceType === 'file'
-                ? 'bg-[#131d0f] border-[var(--color-accent)] text-[var(--color-ink)]'
-                : 'bg-[#0d1016] border-[#1f2430] text-[var(--color-ink-dim)]'
-            }`}
-          >
-            <Upload size={15} className={sourceType === 'file' ? 'text-[var(--color-accent)]' : ''} />
-            <div>
-              <div className="text-sm">Local video file</div>
-              <div className="text-[11px] text-[var(--color-ink-mute)]">MP4, MOV, MKV, WebM</div>
-            </div>
-          </button>
-          <button
-            type="button"
-            onClick={() => onSourceTypeChange('url')}
-            className={`p-3 rounded-lg border text-left transition-colors flex items-center gap-2 ${
-              sourceType === 'url'
-                ? 'bg-[#131d0f] border-[var(--color-accent)] text-[var(--color-ink)]'
-                : 'bg-[#0d1016] border-[#1f2430] text-[var(--color-ink-dim)]'
-            }`}
-          >
-            <Link2 size={15} className={sourceType === 'url' ? 'text-[var(--color-accent)]' : ''} />
-            <div>
-              <div className="text-sm">Permitted VOD URL</div>
-              <div className="text-[11px] text-[var(--color-ink-mute)]">Finished VOD via yt-dlp</div>
-            </div>
-          </button>
+          {SOURCE_TYPES.map(opt => {
+            const active = sourceType === opt.key;
+            const Icon = opt.icon;
+            return (
+              <button
+                key={opt.key}
+                type="button"
+                onClick={() => onSourceTypeChange(opt.key)}
+                className={`p-3 rounded-lg border text-left transition-colors flex items-center gap-2 ${
+                  active
+                    ? 'bg-[#131d0f] border-[var(--color-accent)] text-[var(--color-ink)]'
+                    : 'bg-[#0d1016] border-[#1f2430] text-[var(--color-ink-dim)]'
+                }`}
+              >
+                <Icon size={15} className={active ? 'text-[var(--color-accent)]' : ''} />
+                <div>
+                  <div className="text-sm">{opt.label}</div>
+                  <div className="text-[11px] text-[var(--color-ink-mute)]">{opt.sub}</div>
+                </div>
+              </button>
+            );
+          })}
         </div>
       </Field>
 
@@ -72,7 +70,7 @@ export function JobSourceForm({
             />
             {file ? (
               <div className="flex items-center justify-center gap-2 text-sm text-[var(--color-accent)] mono">
-                <CheckCircle2 size={16} /> {file.name} ({(file.size / (1024 * 1024)).toFixed(2)} MB)
+                <CheckCircle2 size={16} /> {file.name} ({formatBytes(file.size)})
               </div>
             ) : (
               <div className="text-sm text-[var(--color-ink-dim)]">Click to choose a local test video or recording</div>

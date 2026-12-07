@@ -3,12 +3,13 @@ import path from 'node:path';
 import { getConfig } from '../../config.js';
 import { findReusableSourceJob, getJobBundle, updateJob } from '../../db/repositories.js';
 import { canonicalizeStreamUrl, computeFileSha256, linkOrCopyFile } from '../../infra/fs-cache.js';
-import { runProcess } from '../../infra/process.js';
+import { getDiskFreeBytes, readJsonSafe, removeFileSafeSync, runProcess } from '../../infra/process.js';
 import { resolveBinaries } from '../../paths.js';
 import { probeMedia } from '../media.js';
 import { createYtdlpProgressParser, formatEta } from '../progress.js';
 import { verifyMediaContinuity } from '../seek-guard.js';
 import { extractYtdlpSignals } from '../signals.js';
+import { copyCachedJobArtifacts } from './signal-cache.js';
 
 export function buildYtdlpFormat(maxHeight = 1080) {
   const h = Math.max(360, Math.min(2160, Number(maxHeight) || 1080));
@@ -48,7 +49,7 @@ export function buildYtdlpDownloadArgs({ url, jobDir, maxHeight = 1080, maxFiles
 function cleanPartialSourceFiles(jobDir) {
   try {
     for (const f of fs.readdirSync(jobDir)) {
-      if (f.startsWith('source') && (f.includes('.part') || f.endsWith('.ytdl'))) try { fs.unlinkSync(path.join(jobDir, f)); } catch {}
+      if (f.startsWith('source') && (f.includes('.part') || f.endsWith('.ytdl'))) removeFileSafeSync(path.join(jobDir, f));
     }
   } catch {}
 }
@@ -60,7 +61,7 @@ function findCompletedSourceFile(jobDir, recordedPath = null) {
 
 export async function executeIngestStage({ db, jobId, jobsDir, jobDir, fromStage, resume = false, act = null, registerChild, onProgress = null }) {
   const report = (pct, note) => onProgress?.({ progress: pct, note });
-  const currentJob = getJobBundle(db, jobId).job;
+  const currentJob = getJobBundle(db, jobId, { includeClips: false, includeTranscript: false, includeRuns: false }).job;
   let sourcePath = currentJob.source_path;
 
   if (currentJob.source_type === 'file') {
@@ -117,10 +118,7 @@ export async function executeIngestStage({ db, jobId, jobsDir, jobDir, fromStage
             onChild: registerChild,
             onProgress: (done, total) => report(55 + Math.round((done / total) * 40), `Validating cached media (${done}/${total})…`),
           });
-          const cachedSrcSig = path.join(jobsDir, reusable.id, 'source_signals.json');
-          if (fs.existsSync(cachedSrcSig)) {
-            try { fs.copyFileSync(cachedSrcSig, path.join(jobDir, 'source_signals.json')); } catch {}
-          }
+          copyCachedJobArtifacts(path.join(jobsDir, reusable.id), jobDir, ['source_signals.json']);
           updateJob(db, jobId, {
             source_key: sourceKey,
             source_path: localCopy,
@@ -132,16 +130,13 @@ export async function executeIngestStage({ db, jobId, jobsDir, jobDir, fromStage
         }
       } catch {
         // Cached source failed continuity validation; remove copy and download cleanly.
-        try { fs.unlinkSync(localCopy); } catch {}
+        removeFileSafeSync(localCopy);
       }
     }
   }
 
   const srcSigPath = path.join(jobDir, 'source_signals.json');
-  let ytSignals = { heatmap: [], chapters: [] };
-  if (fs.existsSync(srcSigPath)) {
-    try { ytSignals = JSON.parse(fs.readFileSync(srcSigPath, 'utf8')); } catch {}
-  }
+  let ytSignals = readJsonSafe(srcSigPath, { heatmap: [], chapters: [] });
 
   let existingSource = resume ? findCompletedSourceFile(jobDir, sourcePath) : null;
   if (existingSource) {
@@ -185,14 +180,9 @@ export async function executeIngestStage({ db, jobId, jobsDir, jobDir, fromStage
 
     const expectedBytes = Number(info.filesize_approx || info.filesize || 0);
     if (expectedBytes > 0) {
-      try {
-        const st = fs.statfsSync(jobDir);
-        const free = Number(st.bavail) * Number(st.bsize);
-        if (free > 0 && free < expectedBytes * 1.2) {
-          throw new Error(`Not enough free disk space (needs ~${(expectedBytes / 1e9).toFixed(1)} GB, ${(free / 1e9).toFixed(1)} GB free).`);
-        }
-      } catch (err) {
-        if (String(err?.message || '').startsWith('Not enough free disk space')) throw err;
+      const free = getDiskFreeBytes(jobDir);
+      if (free > 0 && free < expectedBytes * 1.2) {
+        throw new Error(`Not enough free disk space (needs ~${(expectedBytes / 1e9).toFixed(1)} GB, ${(free / 1e9).toFixed(1)} GB free).`);
       }
     }
     const hasPart = fs.existsSync(jobDir) && fs.readdirSync(jobDir).some(f => f.startsWith('source') && f.includes('.part'));

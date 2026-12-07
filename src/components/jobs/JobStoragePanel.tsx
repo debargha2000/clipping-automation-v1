@@ -1,11 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Archive, CheckCircle2, HardDrive, Loader2, RefreshCw, Trash2, Wrench } from 'lucide-react';
 import {
+  errMsg,
   fetchJobStorage,
   formatBytes,
+  isJobLocked,
   reconcileJobStorageRequest,
   type JobStorageAudit,
-} from '../../lib/storageApi';
+  type ReconcileOptions,
+} from '../../lib/api';
+import { StatCard, StatusChip } from '../ui/Primitives';
 
 export function JobStoragePanel({
   jobId,
@@ -24,12 +28,11 @@ export function JobStoragePanel({
 }) {
   const [audit, setAudit] = useState<JobStorageAudit | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const locked = jobStatus === 'queued' || jobStatus === 'processing' || jobStatus === 'paused';
+  const locked = isJobLocked(jobStatus);
 
   const loadAudit = useCallback(async () => {
     try {
-      const data = await fetchJobStorage(jobId);
-      setAudit(data);
+      setAudit(await fetchJobStorage(jobId));
     } catch {
       // Non-fatal while loading job detail
     }
@@ -40,10 +43,7 @@ export function JobStoragePanel({
     return () => clearTimeout(t);
   }, [loadAudit, clipsCount, jobStatus]);
 
-  async function runAction(
-    key: string,
-    opts: { adopt?: boolean; archiveOrphans?: boolean; repairMissing?: boolean; purgeArchive?: boolean; deleteSource?: boolean }
-  ) {
+  async function runAction(key: string, opts: ReconcileOptions) {
     setBusy(key);
     try {
       const res = await reconcileJobStorageRequest(jobId, opts);
@@ -59,7 +59,7 @@ export function JobStoragePanel({
         onNotice(`Reconciled storage: adopted ${res.adopted.length}, repaired ${res.repaired.length}, archived ${res.archived.length} orphan file(s).`);
       }
     } catch (e: unknown) {
-      onError(e instanceof Error ? e.message : String(e));
+      onError(errMsg(e));
     } finally {
       setBusy(null);
     }
@@ -76,14 +76,10 @@ export function JobStoragePanel({
         <div className="flex items-center gap-2.5 flex-wrap">
           <HardDrive size={16} className="text-[var(--color-accent-2)]" />
           <h2 className="serif text-2xl text-[var(--color-ink)]">Storage &amp; Reconciliation</h2>
-          <span className={`chip border ${
-            driftTotal === 0
-              ? 'bg-[#111a0f] border-[#1e3515] text-[var(--color-accent)]'
-              : 'bg-[#1d1706] border-[#3a2d0b] text-[var(--color-warn)]'
-          }`}>
+          <StatusChip tone={driftTotal === 0 ? 'accent' : 'warn'}>
             {driftTotal === 0 ? <CheckCircle2 size={11} /> : <Wrench size={11} />}
             {driftTotal === 0 ? 'DB & disk synced' : `${driftTotal} drift item(s) detected`}
-          </span>
+          </StatusChip>
         </div>
 
         <div className="flex flex-wrap gap-2">
@@ -133,28 +129,16 @@ export function JobStoragePanel({
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs mono">
-        <div className="bg-[#0d1016] border border-[var(--color-line)] rounded-lg p-3">
-          <div className="text-[10px] uppercase text-[var(--color-ink-mute)]">source video</div>
-          <div className="text-sm text-[var(--color-ink)] mt-1">{audit.sourceExists ? formatBytes(sourceBytes) : 'deleted (kept transcript)'}</div>
-        </div>
-        <div className="bg-[#0d1016] border border-[var(--color-line)] rounded-lg p-3">
-          <div className="text-[10px] uppercase text-[var(--color-ink-mute)]">rendered mp4s ({audit.dbCounts.rendered})</div>
-          <div className="text-sm text-[var(--color-ink)] mt-1">{formatBytes(renderedMp4Bytes)}</div>
-        </div>
-        <div className="bg-[#0d1016] border border-[var(--color-line)] rounded-lg p-3">
-          <div className="text-[10px] uppercase text-[var(--color-ink-mute)]">orphan drift</div>
-          <div className={`text-sm mt-1 ${orphanMp4Bytes + orphanSubBytes > 0 ? 'text-[var(--color-warn)]' : 'text-[var(--color-ink)]'}`}>
-            {formatBytes(orphanMp4Bytes + orphanSubBytes)} ({audit.drift.orphanMp4s.length} mp4 / {audit.drift.orphanSubs.length} sub)
-          </div>
-        </div>
-        <div className="bg-[#0d1016] border border-[var(--color-line)] rounded-lg p-3">
-          <div className="text-[10px] uppercase text-[var(--color-ink-mute)]">subs, signals &amp; audio</div>
-          <div className="text-sm text-[var(--color-ink)] mt-1">{formatBytes(subsBytes + otherJobBytes)}</div>
-        </div>
-        <div className="bg-[#0d1016] border border-[var(--color-line)] rounded-lg p-3">
-          <div className="text-[10px] uppercase text-[var(--color-ink-mute)]">archive (.archive/)</div>
-          <div className="text-sm text-[var(--color-ink)] mt-1">{formatBytes(archiveBytes)} ({audit.diskCounts.archivedFiles} files)</div>
-        </div>
+        <StatCard variant="compact" label="source video" value={audit.sourceExists ? formatBytes(sourceBytes) : 'deleted (kept transcript)'} />
+        <StatCard variant="compact" label={`rendered mp4s (${audit.dbCounts.rendered})`} value={formatBytes(renderedMp4Bytes)} />
+        <StatCard
+          variant="compact"
+          label="orphan drift"
+          value={`${formatBytes(orphanMp4Bytes + orphanSubBytes)} (${audit.drift.orphanMp4s.length} mp4 / ${audit.drift.orphanSubs.length} sub)`}
+          valueClassName={orphanMp4Bytes + orphanSubBytes > 0 ? 'text-[var(--color-warn)]' : 'text-[var(--color-ink)]'}
+        />
+        <StatCard variant="compact" label="subs, signals & audio" value={formatBytes(subsBytes + otherJobBytes)} />
+        <StatCard variant="compact" label="archive (.archive/)" value={`${formatBytes(archiveBytes)} (${audit.diskCounts.archivedFiles} files)`} />
       </div>
     </section>
   );

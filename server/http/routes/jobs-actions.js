@@ -1,6 +1,5 @@
-import fs from 'node:fs';
 import { withTransaction } from '../../db/connection.js';
-import { appendClips, nextBatchIndex, updateJob } from '../../db/repositories.js';
+import { appendClips, listHermesMemory, nextBatchIndex, updateJob } from '../../db/repositories.js';
 import { buildHookFromText, inferTagsFromText, scoreClipWithMemory } from '../../hermes/memory.js';
 import { buildExcerptForWindow, fmtTime } from '../../hermes/transcript.js';
 import { prepareClipSubtitles } from '../../pipeline/media.js';
@@ -9,18 +8,21 @@ import { generateMoreClipsBatch } from '../../pipeline/stages.js';
 import { BadRequestError, ConflictError } from '../errors.js';
 import { readJsonBody, sendJson } from '../io.js';
 import {
+  assertJobIdle,
+  assertSourcePresent,
   parseManualClipWindow,
   parseMoreClipsOptions,
   parseStageKey,
   requireJobBundle,
+  requireUuid,
 } from '../validators.js';
 
 export async function handleJobActionRoutes({ req, res, pathname, db, disableWorker, coordinator }) {
   const retryMatch = pathname.match(/^\/api\/jobs\/([^/]+)\/retry$/);
   if (retryMatch && req.method === 'POST') {
-    const jobId = retryMatch[1];
+    const jobId = requireUuid(retryMatch[1]);
     if (isJobActive(jobId)) throw new ConflictError('Job is already queued or running. Cancel it first to restart.');
-    const bundle = requireJobBundle(db, jobId);
+    const bundle = requireJobBundle(db, jobId, { includeTranscript: false, includeRuns: false });
     const body = await readJsonBody(req);
     const stageOverride = parseStageKey(body.stage);
     const failedStage = bundle.stages.find(s => s.status === 'failed');
@@ -33,8 +35,8 @@ export async function handleJobActionRoutes({ req, res, pathname, db, disableWor
 
   const pauseMatch = pathname.match(/^\/api\/jobs\/([^/]+)\/pause$/);
   if (pauseMatch && req.method === 'POST') {
-    const jobId = pauseMatch[1];
-    const bundle = requireJobBundle(db, jobId);
+    const jobId = requireUuid(pauseMatch[1]);
+    const bundle = requireJobBundle(db, jobId, { includeTranscript: false, includeRuns: false });
     const result = pauseJob(db, jobId);
     if (result.ok) {
       sendJson(res, 200, { ok: true, where: result.where, status: 'paused' });
@@ -51,9 +53,9 @@ export async function handleJobActionRoutes({ req, res, pathname, db, disableWor
 
   const resumeMatch = pathname.match(/^\/api\/jobs\/([^/]+)\/resume$/);
   if (resumeMatch && req.method === 'POST') {
-    const jobId = resumeMatch[1];
+    const jobId = requireUuid(resumeMatch[1]);
     if (isJobActive(jobId)) throw new ConflictError('Job is already queued or running.');
-    const bundle = requireJobBundle(db, jobId);
+    const bundle = requireJobBundle(db, jobId, { includeTranscript: false, includeRuns: false });
     if (!['paused', 'failed', 'cancelled'].includes(bundle.job.status)) {
       throw new ConflictError(`Cannot resume a job with status "${bundle.job.status}".`);
     }
@@ -69,8 +71,8 @@ export async function handleJobActionRoutes({ req, res, pathname, db, disableWor
 
   const cancelMatch = pathname.match(/^\/api\/jobs\/([^/]+)\/cancel$/);
   if (cancelMatch && req.method === 'POST') {
-    const jobId = cancelMatch[1];
-    requireJobBundle(db, jobId);
+    const jobId = requireUuid(cancelMatch[1]);
+    requireJobBundle(db, jobId, { includeTranscript: false, includeRuns: false });
     const result = cancelJob(db, jobId);
     if (!result.ok) throw new ConflictError('Job is not queued, running, or paused.');
     sendJson(res, 200, { ok: true, where: result.where });
@@ -79,8 +81,8 @@ export async function handleJobActionRoutes({ req, res, pathname, db, disableWor
 
   const rescoreMatch = pathname.match(/^\/api\/jobs\/([^/]+)\/rescore$/);
   if (rescoreMatch && req.method === 'POST') {
-    const bundle = requireJobBundle(db, rescoreMatch[1]);
-    const memory = db.prepare('SELECT * FROM hermes_memory').all();
+    const bundle = requireJobBundle(db, requireUuid(rescoreMatch[1]), { includeTranscript: false, includeRuns: false });
+    const memory = listHermesMemory(db);
     let updatedClips;
     withTransaction(db, () => {
       const upd = db.prepare('UPDATE clips SET score = ?, base_score = ?, feedback_boost = ? WHERE id = ?');
@@ -101,11 +103,9 @@ export async function handleJobActionRoutes({ req, res, pathname, db, disableWor
 
   const manualClipMatch = pathname.match(/^\/api\/jobs\/([^/]+)\/clips$/);
   if (manualClipMatch && req.method === 'POST') {
-    const jobId = manualClipMatch[1];
-    const bundle = requireJobBundle(db, jobId);
-    if (isJobActive(jobId) || bundle.job.status === 'paused') {
-      throw new ConflictError('Wait for the running/paused job pipeline to finish (or cancel it) before adding manual clips.');
-    }
+    const jobId = requireUuid(manualClipMatch[1]);
+    const bundle = requireJobBundle(db, jobId, { includeRuns: false });
+    assertJobIdle(bundle.job, 'Wait for the running/paused job pipeline to finish (or cancel it) before adding manual clips.');
     const dur = Number(bundle.job.duration_sec || 0);
     if (!Number.isFinite(dur) || dur <= 0) throw new BadRequestError('Job duration is not available yet.');
     const body = await readJsonBody(req);
@@ -115,7 +115,7 @@ export async function handleJobActionRoutes({ req, res, pathname, db, disableWor
     const hook = String(body.hook || '').trim() || buildHookFromText(excerpt || 'Manual highlight pick', bundle.job.preset);
     const caption = String(body.caption || '').trim() || `${hook}\n\n${(excerpt || '#shorts').slice(0, 140)}`;
     const tags = Array.isArray(body.tags) && body.tags.length > 0 ? body.tags.slice(0, 3) : inferTagsFromText(excerpt, bundle.job.preset);
-    const memory = db.prepare('SELECT * FROM hermes_memory').all();
+    const memory = listHermesMemory(db);
     const scored = scoreClipWithMemory({ baseScore: 75, tags, hook, memory });
     const batchIdx = Math.max(1, nextBatchIndex(db, jobId) - 1);
 
@@ -144,9 +144,10 @@ export async function handleJobActionRoutes({ req, res, pathname, db, disableWor
 
   const moreClipsMatch = pathname.match(/^\/api\/jobs\/([^/]+)\/more-clips$/);
   if (moreClipsMatch && req.method === 'POST') {
-    const jobId = moreClipsMatch[1];
-    const bundle = requireJobBundle(db, jobId);
-    if (isJobActive(jobId) || bundle.job.status === 'paused' || coordinator.isMoreClipsActive(jobId)) {
+    const jobId = requireUuid(moreClipsMatch[1]);
+    const bundle = requireJobBundle(db, jobId, { includeTranscript: false, includeRuns: false });
+    assertJobIdle(bundle.job, 'Job is already active or paused mid-pipeline. Resume or cancel it first.');
+    if (coordinator.isMoreClipsActive(jobId)) {
       throw new ConflictError('Job is already active or paused mid-pipeline. Resume or cancel it first.');
     }
     const { mode, count, renderTopN, minScore } = parseMoreClipsOptions(await readJsonBody(req));
@@ -179,14 +180,10 @@ export async function handleJobActionRoutes({ req, res, pathname, db, disableWor
 
   const renderClipsMatch = pathname.match(/^\/api\/jobs\/([^/]+)\/render-clips$/);
   if (renderClipsMatch && req.method === 'POST') {
-    const jobId = renderClipsMatch[1];
-    const bundle = requireJobBundle(db, jobId);
-    if (isJobActive(jobId) || bundle.job.status === 'paused') {
-      throw new ConflictError('Wait for the running/paused job pipeline to finish (or cancel it) before batch rendering clips.');
-    }
-    if (!bundle.job.source_path || !fs.existsSync(bundle.job.source_path)) {
-      throw new BadRequestError('Original source video missing; cannot render clips.');
-    }
+    const jobId = requireUuid(renderClipsMatch[1]);
+    const bundle = requireJobBundle(db, jobId, { includeTranscript: false, includeRuns: false });
+    assertJobIdle(bundle.job, 'Wait for the running/paused job pipeline to finish (or cancel it) before batch rendering clips.');
+    assertSourcePresent(bundle, 'Original source video missing; cannot render clips.');
     const body = await readJsonBody(req);
     const scope = String(body.scope || 'next_n');
     let targets = [];

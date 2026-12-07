@@ -10,8 +10,7 @@ import {
   ThumbsUp,
   Upload,
 } from 'lucide-react';
-import type { Clip } from '../../lib/api';
-import { clipStatusBadgeClass } from '../../lib/format';
+import { areTrimBoundsDirty, clipStatusBadgeClass, type Clip } from '../../lib/api';
 import { ClipMediaPane } from './card/ClipMediaPane';
 import { ClipTrimControls } from './card/ClipTrimControls';
 
@@ -50,11 +49,11 @@ export function ClipCard({
     setEndSec(clip.end_sec);
   }
 
-  const trimDirty = Math.abs(startSec - clip.start_sec) > 0.01 || Math.abs(endSec - clip.end_sec) > 0.01;
+  const trimDirty = areTrimBoundsDirty(clip, startSec, endSec);
   const dirty = hook !== clip.hook || caption !== clip.caption || trimDirty;
-  const statusBadge = clipStatusBadgeClass(clip.status);
   const safeMaxDur = maxDurationSec > 0 ? maxDurationSec : Math.max(clip.end_sec, 60);
   const triggerRender = () => onRerender({ hook, caption, start_sec: startSec, end_sec: endSec });
+  const canRenderNow = clip.render_status === 'not_rendered' || clip.render_status === 'failed';
 
   return (
     <div className="card overflow-hidden flex flex-col">
@@ -77,7 +76,7 @@ export function ClipCard({
           {clip.tags.map(t => (
             <span key={t} className="chip bg-[#141821] text-[var(--color-ink-dim)] border border-[var(--color-line)]">#{t}</span>
           ))}
-          <span className={`chip border ml-auto ${statusBadge}`}>{clip.status}</span>
+          <span className={`chip border ml-auto ${clipStatusBadgeClass(clip.status)}`}>{clip.status}</span>
         </div>
 
         <div className="bg-[#0d1016] border border-[#1f2430] rounded-lg p-2.5 text-xs">
@@ -117,15 +116,10 @@ export function ClipCard({
           <button className="btn btn-ghost text-xs py-1.5 px-2.5" onClick={onReject}>
             <ThumbsDown size={13} /> Reject
           </button>
-
           {dirty ? (
             <button
               className="btn btn-primary text-xs py-1.5 px-2.5 ml-auto"
-              onClick={() => onUpdate({
-                hook,
-                caption,
-                ...(trimDirty ? { start_sec: startSec, end_sec: endSec } : {}),
-              })}
+              onClick={() => onUpdate({ hook, caption, ...(trimDirty ? { start_sec: startSec, end_sec: endSec } : {}) })}
             >
               <Save size={13} /> Save {trimDirty ? 'trim & text' : 'text'}
             </button>
@@ -136,38 +130,32 @@ export function ClipCard({
           )}
         </div>
 
-        {clip.render_status === 'rendered' ? (
+        {(clip.render_status === 'rendered' || canRenderNow) && (
           <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--color-line)]">
-            <a className="btn btn-primary text-xs py-1.5 px-2.5" href={`/api/clips/${clip.id}/download`}>
-              <Download size={13} /> MP4
-            </a>
+            {clip.render_status === 'rendered' ? (
+              <a className="btn btn-primary text-xs py-1.5 px-2.5" href={`/api/clips/${clip.id}/download`}>
+                <Download size={13} /> MP4
+              </a>
+            ) : (
+              <button className="btn btn-primary text-xs py-1.5 px-2.5" disabled={rerendering} onClick={triggerRender}>
+                {rerendering ? <Loader2 size={13} className="animate-spin" /> : <Film size={13} />}
+                {clip.render_status === 'failed' ? 'Retry 9:16 render' : 'Render 9:16 MP4'}
+              </button>
+            )}
             <a className="btn btn-ghost text-xs py-1.5 px-2.5" href={`/api/clips/${clip.id}/subtitles`}>
               <FileText size={13} /> SRT
             </a>
-            <button
-              className="btn btn-ghost text-xs py-1.5 px-2.5 ml-auto"
-              disabled={rerendering}
-              onClick={triggerRender}
-              title="Save any text/trim edits and re-burn hook & captions into MP4"
-            >
-              {rerendering ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} Re-render
-            </button>
-          </div>
-        ) : (clip.render_status === 'not_rendered' || clip.render_status === 'failed') && (
-          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--color-line)]">
-            <button className="btn btn-primary text-xs py-1.5 px-2.5" disabled={rerendering} onClick={triggerRender}>
-              {rerendering ? <Loader2 size={13} className="animate-spin" /> : <Film size={13} />}
-              {clip.render_status === 'failed' ? 'Retry 9:16 render' : 'Render 9:16 MP4'}
-            </button>
-            <a className="btn btn-ghost text-xs py-1.5 px-2.5" href={`/api/clips/${clip.id}/subtitles`}>
-              <FileText size={13} /> SRT
-            </a>
-            {previewSource && (
+            {clip.render_status === 'rendered' ? (
               <button
-                type="button"
                 className="btn btn-ghost text-xs py-1.5 px-2.5 ml-auto"
-                onClick={() => setPreviewSource(false)}
+                disabled={rerendering}
+                onClick={triggerRender}
+                title="Save any text/trim edits and re-burn hook & captions into MP4"
               >
+                {rerendering ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} Re-render
+              </button>
+            ) : previewSource && (
+              <button type="button" className="btn btn-ghost text-xs py-1.5 px-2.5 ml-auto" onClick={() => setPreviewSource(false)}>
                 Close preview
               </button>
             )}

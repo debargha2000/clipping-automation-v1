@@ -3,8 +3,6 @@ export {
   abortActiveQueue,
   cancelJob,
   enqueueJob,
-  getQueueStats,
-  isClipRendering,
   isJobActive,
   pauseJob,
   recoverInterruptedJobs,
@@ -56,7 +54,6 @@ export {
 export {
   generateMoreClipsBatch,
   renderClipById,
-  renderClipsBatch,
   runJobPipeline,
 } from './pipeline/stages.js';
 export {

@@ -1,23 +1,22 @@
 import fs from 'node:fs';
 import { ZipArchive } from 'archiver';
-import { BadRequestError, NotFoundError } from '../errors.js';
+import { buildSrtPathFromAss } from '../../subtitles.js';
+import { BadRequestError } from '../errors.js';
 import { safeSlug, sendJson, serveVideoFile } from '../io.js';
-import { requireJobBundle } from '../validators.js';
+import { assertSourcePresent, requireJobBundle, requireUuid } from '../validators.js';
 
 export async function handleJobExportRoutes({ req, res, reqUrl, pathname, db }) {
   const sourceMatch = pathname.match(/^\/api\/jobs\/([^/]+)\/source$/);
   if (sourceMatch && (req.method === 'GET' || req.method === 'HEAD')) {
-    const bundle = requireJobBundle(db, sourceMatch[1], { includeWords: false });
-    if (!bundle.job?.source_path || !fs.existsSync(bundle.job.source_path)) {
-      throw new NotFoundError('Source video file is not available.');
-    }
-    serveVideoFile(req, res, bundle.job.source_path);
+    const bundle = requireJobBundle(db, requireUuid(sourceMatch[1]), { includeWords: false, includeTranscript: false, includeRuns: false });
+    const srcPath = assertSourcePresent(bundle, 'Source video file is not available.');
+    serveVideoFile(req, res, srcPath);
     return true;
   }
 
   const batchMatch = pathname.match(/^\/api\/jobs\/([^/]+)\/batch$/);
   if (batchMatch && req.method === 'GET') {
-    const bundle = requireJobBundle(db, batchMatch[1]);
+    const bundle = requireJobBundle(db, requireUuid(batchMatch[1]), { includeTranscript: false, includeRuns: false });
     const scope = reqUrl.searchParams.get('scope') || 'all';
     const batchParam = reqUrl.searchParams.get('batch');
     let rendered = bundle.clips.filter(c => c.render_status === 'rendered' && c.render_path && fs.existsSync(c.render_path));
@@ -66,7 +65,7 @@ export async function handleJobExportRoutes({ req, res, reqUrl, pathname, db }) 
       const prefix = `${String(idx + 1).padStart(2, '0')}_${safeSlug(clip.hook, 'clip')}`;
       const mp4Name = `${prefix}.mp4`;
       archive.file(clip.render_path, { name: mp4Name });
-      const srtPath = clip.subtitle_path ? clip.subtitle_path.replace(/\.ass$/i, '.srt') : null;
+      const srtPath = buildSrtPathFromAss(clip.subtitle_path);
       if (srtPath && fs.existsSync(srtPath)) archive.file(srtPath, { name: `${prefix}.srt` });
       manifest.clips.push({
         file: mp4Name,

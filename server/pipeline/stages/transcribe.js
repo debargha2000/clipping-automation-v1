@@ -2,13 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getConfig } from '../../config.js';
 import { findReusableSourceJob, getJobBundle, replaceTranscript, updateStage } from '../../db/repositories.js';
-import { renameWithRetrySync, runProcess, killProcessTree } from '../../infra/process.js';
+import { killProcessTree, readJsonSafe, removeFileSafeSync, renameWithRetrySync, runProcess } from '../../infra/process.js';
 import { PROJECT_ROOT, resolveBinaries } from '../../paths.js';
 import { detectAudioPeaks, probeWhisperRuntime } from '../media.js';
 import { createFfmpegProgressParser, formatEta } from '../progress.js';
 import { computeResourcePlan } from '../resources.js';
 import { buildMultimodalProfile, detectVisualActivity } from '../signals.js';
-import { loadSavedSignals, peaksFromAudioTimeline, persistSignalsJson } from './signal-cache.js';
+import { copyCachedJobArtifacts, loadSavedSignals, peaksFromAudioTimeline, persistSignalsJson } from './signal-cache.js';
 import { runParallelWhisper } from './whisper-pool.js';
 
 export async function executeTranscribeStage({
@@ -24,19 +24,14 @@ export async function executeTranscribeStage({
   act = null,
   registerChild,
 }) {
-  const currentJob = getJobBundle(db, jobId).job;
+  const currentJob = getJobBundle(db, jobId, { includeTranscript: false, includeRuns: false }).job;
   if (fromStage !== 'transcribe' && !resume && currentJob.source_key) {
     const reusable = findReusableSourceJob(db, currentJob.source_key, jobId);
     if (reusable && reusable.seg_count > 0) {
-      const cachedSegments = getJobBundle(db, reusable.id)?.transcript || [];
+      const cachedSegments = getJobBundle(db, reusable.id, { includeRuns: false })?.transcript || [];
       if (cachedSegments.length > 0) {
         replaceTranscript(db, jobId, cachedSegments);
-        for (const fname of ['audio_peaks.json', 'signals.json', 'source_signals.json']) {
-          const cachedFile = path.join(jobsDir, reusable.id, fname);
-          if (fs.existsSync(cachedFile)) {
-            try { fs.copyFileSync(cachedFile, path.join(jobDir, fname)); } catch {}
-          }
-        }
+        copyCachedJobArtifacts(path.join(jobsDir, reusable.id), jobDir, ['audio_peaks.json', 'signals.json', 'source_signals.json']);
         const saved = loadSavedSignals(jobDir);
         return {
           audioPeaks: saved.audioPeaks,
@@ -52,13 +47,8 @@ export async function executeTranscribeStage({
 
   const cfg = getConfig();
   const visualCkptPath = path.join(jobDir, 'visual_timeline.json');
-  let savedVisual = null;
-  if (resume && fs.existsSync(visualCkptPath)) {
-    try {
-      const parsed = JSON.parse(fs.readFileSync(visualCkptPath, 'utf8'));
-      if (Array.isArray(parsed) && parsed.length > 0) savedVisual = parsed;
-    } catch {}
-  }
+  const parsedVis = resume ? readJsonSafe(visualCkptPath, null) : null;
+  const savedVisual = Array.isArray(parsedVis) && parsedVis.length > 0 ? parsedVis : null;
 
   let visualChild = null;
   const visualPromise = savedVisual
@@ -84,7 +74,7 @@ export async function executeTranscribeStage({
     if (act?.pauseRequested || act?.cancelled) throw new Error('Paused by user');
     const hasCompleteWav = resume && fs.existsSync(wavPath) && fs.statSync(wavPath).size > 4096;
     if (!hasCompleteWav) {
-      try { if (fs.existsSync(wavPath)) fs.unlinkSync(wavPath); } catch {}
+      removeFileSafeSync(wavPath);
       updateStage(db, jobId, 'transcribe', { progress: 6, note: 'Extracting 16kHz WAV audio + scanning scene cuts…' });
       const wavParser = createFfmpegProgressParser(currentJob.duration_sec, ({ ratio, speed, etaSec }) => {
         const etaTxt = etaSec != null ? ` · ETA ${formatEta(etaSec)}` : '';
@@ -97,7 +87,7 @@ export async function executeTranscribeStage({
         '-y', '-threads', '0', '-i', sourcePath, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-progress', 'pipe:1', '-nostats', wavTmpPath,
       ], { onChild: registerChild, idleTimeoutMs: cfg.media.ffmpegIdleTimeoutMs, onStdout: wavParser });
       if (exRes.code !== 0 || !fs.existsSync(wavTmpPath)) {
-        try { fs.unlinkSync(wavTmpPath); } catch {}
+        removeFileSafeSync(wavTmpPath);
         throw new Error(`Audio extraction failed: ${exRes.stderr.slice(-400)}`);
       }
       renameWithRetrySync(wavTmpPath, wavPath);
@@ -111,13 +101,8 @@ export async function executeTranscribeStage({
       : (currentJob.duration_sec >= 240 && plan.whisperWorkers > 1 ? `${plan.whisperWorkers}x CPU shards` : `${plan.cpuBudget}x CPU threads`);
     updateStage(db, jobId, 'transcribe', { progress: 15, note: `${resume ? 'Resuming' : 'Transcribing'} (${modelName}, ${modeTag}) + visual scene analysis…` });
 
-    let payload = null;
-    if (resume && fs.existsSync(transcriptJsonPath)) {
-      try {
-        const saved = JSON.parse(fs.readFileSync(transcriptJsonPath, 'utf8'));
-        if (Array.isArray(saved?.segments) && saved.segments.length > 0) payload = saved;
-      } catch {}
-    }
+    const savedTx = resume ? readJsonSafe(transcriptJsonPath, null) : null;
+    let payload = Array.isArray(savedTx?.segments) && savedTx.segments.length > 0 ? savedTx : null;
     if (!payload) {
       payload = await runParallelWhisper({
         python,
@@ -152,7 +137,7 @@ export async function executeTranscribeStage({
       ? peaksFromAudioTimeline(audioTimeline)
       : await detectAudioPeaks(wavPath, { onChild: registerChild });
     try { fs.writeFileSync(path.join(jobDir, 'audio_peaks.json'), JSON.stringify(audioPeaks)); } catch {}
-    try { fs.unlinkSync(wavPath); } catch {}
+    removeFileSafeSync(wavPath);
   } catch (err) {
     killProcessTree(visualChild);
     await visualPromise.catch(() => []);
@@ -160,7 +145,7 @@ export async function executeTranscribeStage({
   }
 
   const visualTimeline = await visualPromise;
-  try { if (fs.existsSync(visualCkptPath)) fs.unlinkSync(visualCkptPath); } catch {}
+  removeFileSafeSync(visualCkptPath);
   const { heatmap, chapters } = loadSavedSignals(jobDir);
   const initialProfile = buildMultimodalProfile({
     durationSec: currentJob.duration_sec,

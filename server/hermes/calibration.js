@@ -1,17 +1,13 @@
-import { scoreClipWithMemory, weightForTag } from './memory.js';
+import { countHookWords, scoreClipWithMemory, weightForTag } from './memory.js';
+import { getTimelineBucketCount, timelineBucketIndex } from './transcript.js';
 
-export function computeTimelineBuckets(clips, durationSec) {
-  const dur = Math.max(1, Number(durationSec) || 0);
-  const bucketCount = dur > 1200 ? Math.min(12, Math.max(4, Math.round(dur / 1800))) : 4;
+function computeTimelineBuckets(clips, durationSec) {
+  const bucketCount = getTimelineBucketCount(durationSec);
   const hit = new Set();
-  const counts = new Array(bucketCount).fill(0);
   for (const c of clips || []) {
-    const mid = (Number(c.start_sec || 0) + Number(c.end_sec || 0)) * 0.5;
-    const b = Math.min(bucketCount - 1, Math.max(0, Math.floor((mid / dur) * bucketCount)));
-    hit.add(b);
-    counts[b]++;
+    hit.add(timelineBucketIndex(c.start_sec, c.end_sec, durationSec, bucketCount));
   }
-  return { covered: hit.size, total: bucketCount, counts };
+  return { covered: hit.size, total: bucketCount };
 }
 
 function summarizeScores(rows, field, durationSec) {
@@ -29,28 +25,15 @@ function summarizeScores(rows, field, durationSec) {
   return { min, p50, max, spread: max - min, bucketCoverage: buckets.covered, bucketTotal: buckets.total, approvedTopHalfRate };
 }
 
-/**
- * Offline calibration scorer reducing >=84 compression while penalizing same-bucket overcrowding.
- * Used for offline A/B comparison on transcripts & feedback before tuning production weights.
- */
-export function scoreClipCalibrated({
-  baseScore = 55,
-  tags = [],
-  hook = '',
-  memory = [],
-  bucketRank = 0,
-  minObservedBase = 70,
-  maxObservedBase = 95,
-}) {
+function scoreClipCalibrated({ baseScore = 55, tags = [], hook = '', memory = [], bucketRank = 0, minObservedBase = 70, maxObservedBase = 95 }) {
   const baseNum = Number(baseScore) || 55;
   const span = Math.max(6, maxObservedBase - minObservedBase);
-  // Stretch compressed top band [minObserved..maxObserved] across [58..92] before memory adjustments.
   const norm = Math.max(0, Math.min(1, (baseNum - minObservedBase) / span));
   const stretchedBase = span <= 14 ? 58 + norm * 32 : baseNum;
 
   let boost = 0;
   for (const t of tags || []) boost += (weightForTag(memory, t) - 1.0) * 30;
-  const hookWords = String(hook || '').trim().split(/\s+/).filter(Boolean).length;
+  const hookWords = countHookWords(hook);
   boost += (weightForTag(memory, hookWords <= 6 ? 'hook_short' : 'hook_long') - 1.0) * 20;
   if (hookWords > 0 && hookWords <= 6) boost += 3;
   else if (hookWords > 10) boost -= 3;
@@ -58,11 +41,7 @@ export function scoreClipCalibrated({
   const diversityPenalty = Math.max(0, bucketRank) * 2.5;
   const raw = stretchedBase + boost - diversityPenalty;
   const shaped = raw <= 74 ? raw : 74 + (raw - 74) * 0.72;
-  return {
-    score: Math.max(1, Math.min(99, Math.round(shaped))),
-    feedback_boost: Number(boost.toFixed(2)),
-    diversity_penalty: diversityPenalty,
-  };
+  return { score: Math.max(1, Math.min(99, Math.round(shaped))), feedback_boost: Number(boost.toFixed(2)) };
 }
 
 export function compareScoringModels({ clips = [], durationSec = 0, memory = [] }) {
@@ -70,14 +49,13 @@ export function compareScoringModels({ clips = [], durationSec = 0, memory = [] 
   const baseVals = clips.map(c => Number(c.base_score ?? c.score ?? 55));
   const minBase = baseVals.length ? Math.min(...baseVals) : 70;
   const maxBase = baseVals.length ? Math.max(...baseVals) : 95;
-  const bucketCount = dur > 1200 ? Math.min(12, Math.max(4, Math.round(dur / 1800))) : 4;
+  const bucketCount = getTimelineBucketCount(dur);
   const seenPerBucket = new Map();
 
   const sortedByBase = [...clips].sort((a, b) => Number(b.base_score ?? b.score) - Number(a.base_score ?? a.score));
   const rankById = new Map();
   for (const c of sortedByBase) {
-    const mid = (Number(c.start_sec || 0) + Number(c.end_sec || 0)) * 0.5;
-    const b = Math.min(bucketCount - 1, Math.max(0, Math.floor((mid / dur) * bucketCount)));
+    const b = timelineBucketIndex(c.start_sec, c.end_sec, dur, bucketCount);
     const prev = seenPerBucket.get(b) || 0;
     rankById.set(c.id || `${c.start_sec}:${c.end_sec}`, prev);
     seenPerBucket.set(b, prev + 1);
@@ -87,26 +65,11 @@ export function compareScoringModels({ clips = [], durationSec = 0, memory = [] 
     const key = c.id || `${c.start_sec}:${c.end_sec}`;
     const cur = scoreClipWithMemory({ baseScore: c.base_score ?? c.score, tags: c.tags, hook: c.hook, memory });
     const cal = scoreClipCalibrated({
-      baseScore: c.base_score ?? c.score,
-      tags: c.tags,
-      hook: c.hook,
-      memory,
-      bucketRank: rankById.get(key) || 0,
-      minObservedBase: minBase,
-      maxObservedBase: maxBase,
+      baseScore: c.base_score ?? c.score, tags: c.tags, hook: c.hook, memory,
+      bucketRank: rankById.get(key) || 0, minObservedBase: minBase, maxObservedBase: maxBase,
     });
-    return {
-      ...c,
-      currentScore: cur.score,
-      calibratedScore: cal.score,
-      delta: cal.score - cur.score,
-      feedbackBoost: cal.feedback_boost,
-    };
+    return { ...c, currentScore: cur.score, calibratedScore: cal.score, delta: cal.score - cur.score, feedbackBoost: cal.feedback_boost };
   });
 
-  return {
-    current: summarizeScores(rows, 'currentScore', dur),
-    calibrated: summarizeScores(rows, 'calibratedScore', dur),
-    rows,
-  };
+  return { current: summarizeScores(rows, 'currentScore', dur), calibrated: summarizeScores(rows, 'calibratedScore', dur), rows };
 }

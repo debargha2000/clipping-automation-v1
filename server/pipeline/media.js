@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { getConfig } from '../config.js';
-import { runProcess } from '../infra/process.js';
+import { removeFileSafeSync, runProcess } from '../infra/process.js';
 import { ensureDataDirs, resolveBinaries } from '../paths.js';
 import {
   buildAssContent,
@@ -9,7 +9,13 @@ import {
   buildSrtContent,
   escapeFfmpegFilterPath,
 } from '../subtitles.js';
-import { analyzeDynamicCrop, buildDynamicCropFilter, resolveVideoDecodeArgs, resolveVideoEncoderArgs } from './framing.js';
+import {
+  analyzeDynamicCrop,
+  buildDynamicCropFilter,
+  resolveCpuFallbackArgs,
+  resolveVideoDecodeArgs,
+  resolveVideoEncoderArgs,
+} from './framing.js';
 import { detectAudioPeaks, probeMedia, probeWhisperRuntime } from './probe.js';
 import { createFfmpegProgressParser } from './progress.js';
 import { assertClipSeekSync } from './seek-guard.js';
@@ -21,10 +27,10 @@ export function prepareClipSubtitles(
   jobId,
   clips,
   transcript,
-  { subtitleStyle = 'karaoke', showHookBanner = true } = {}
+  { subtitleStyle = 'karaoke', showHookBanner = true, jobsDir = null } = {}
 ) {
-  const { jobsDir } = ensureDataDirs();
-  const subsDir = path.join(jobsDir, jobId, 'subs');
+  const baseJobsDir = jobsDir || ensureDataDirs().jobsDir;
+  const subsDir = path.join(baseJobsDir, jobId, 'subs');
   fs.mkdirSync(subsDir, { recursive: true });
   const updSub = db.prepare('UPDATE clips SET subtitle_path = ? WHERE id = ?');
 
@@ -176,19 +182,19 @@ export async function renderSingleClip({ sourcePath, clip, outputPath, subtitleP
     });
   };
 
+  const encodeFailed = r => r.code !== 0 || !fs.existsSync(outputPath) || fs.statSync(outputPath).size === 0;
   let res = await runEncode(decodeArgs, encoderArgs);
-  const cpuFallbackArgs = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-pix_fmt', 'yuv420p', ...(renderThreads > 0 ? ['-threads', String(renderThreads)] : [])];
-  if ((res.code !== 0 || !fs.existsSync(outputPath) || fs.statSync(outputPath).size === 0) && (decodeArgs.length > 0 || encoderArgs.includes('h264_nvenc') || encoderArgs.includes('h264_amf'))) {
-    try { fs.unlinkSync(outputPath); } catch {}
+  const cpuFallbackArgs = resolveCpuFallbackArgs(renderThreads);
+  if (encodeFailed(res) && (decodeArgs.length > 0 || encoderArgs.includes('h264_nvenc') || encoderArgs.includes('h264_amf'))) {
+    removeFileSafeSync(outputPath);
     res = await runEncode([], cpuFallbackArgs);
   }
-  if (res.code !== 0 || !fs.existsSync(outputPath) || fs.statSync(outputPath).size === 0) {
-    try { fs.unlinkSync(outputPath); } catch {}
+  if (encodeFailed(res)) {
+    removeFileSafeSync(outputPath);
     const safeFilter = buildVideoFilter({ isPortrait, reframeMode: isPortrait ? 'center_crop' : 'blur_fit', escapedAss, clipDuration: durationSec });
     res = await runEncode([], cpuFallbackArgs, safeFilter, false);
   }
-
-  if (res.code !== 0 || !fs.existsSync(outputPath) || fs.statSync(outputPath).size === 0) {
+  if (encodeFailed(res)) {
     throw new Error(`FFmpeg render failed for clip ${clip.id}: ${res.stderr.slice(-500)}`);
   }
 }

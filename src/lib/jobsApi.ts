@@ -1,78 +1,69 @@
-import { api } from './http';
-import type { Clip, JobBundle } from '../types/domain';
+import { api, jsonRequest, postJson } from './http';
+import type {
+  Clip,
+  DiscoveryMode,
+  JobBundle,
+  ManualClipInput,
+  RenderBatchScope,
+} from '../types/domain';
 
 export function fetchJobBundle(jobId: string) {
   return api<JobBundle>(`/api/jobs?id=${jobId}`);
 }
 
 export function createJobRequest(payload: Record<string, unknown>) {
-  return api<{ id: string }>('/api/jobs', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
+  return postJson<{ id: string }>('/api/jobs', payload);
 }
 
 export function updateClipRequest(clipId: string, patch: Record<string, unknown>) {
-  return api<Clip & { learningUpdates?: number }>('/api/clips', {
-    method: 'PUT',
-    body: JSON.stringify({ id: clipId, ...patch }),
-  });
+  return jsonRequest<Clip & { learningUpdates?: number }>('/api/clips', 'PUT', { id: clipId, ...patch });
 }
 
 export function renderClipRequest(clipId: string) {
-  return api(`/api/clips/${clipId}/render`, { method: 'POST', body: JSON.stringify({}) });
+  return postJson(`/api/clips/${clipId}/render`);
 }
 
-export function createManualClipRequest(jobId: string, input: { start_sec?: number; end_sec?: number; peak_sec?: number }) {
-  return api<{ clip: Clip }>(`/api/jobs/${jobId}/clips`, {
-    method: 'POST',
-    body: JSON.stringify(input),
-  });
+export function createManualClipRequest(jobId: string, input: ManualClipInput) {
+  return postJson<{ clip: Clip }>(`/api/jobs/${jobId}/clips`, input);
 }
 
-export function generateMoreClipsRequest(jobId: string, mode: 'fixed' | 'all_best', count: number) {
-  return api<{ batch_index: number | null; clips: Clip[]; exhausted: boolean }>(`/api/jobs/${jobId}/more-clips`, {
-    method: 'POST',
-    body: JSON.stringify({ mode, count, render_top_n: 0 }),
-  });
+export function generateMoreClipsRequest(jobId: string, mode: DiscoveryMode, count: number) {
+  return postJson<{ batch_index: number | null; clips: Clip[]; exhausted: boolean }>(
+    `/api/jobs/${jobId}/more-clips`,
+    { mode, count, render_top_n: 0 }
+  );
 }
 
-export function renderClipsBatchRequest(jobId: string, scope: 'approved' | 'next_n' | 'all' | 'failed', count: number) {
-  return api<{ ok: boolean; queued: number; clip_ids?: string[] }>(`/api/jobs/${jobId}/render-clips`, {
-    method: 'POST',
-    body: JSON.stringify({ scope, count }),
-  });
+export function renderClipsBatchRequest(jobId: string, scope: RenderBatchScope, count: number) {
+  return postJson<{ ok: boolean; queued: number; clip_ids?: string[] }>(
+    `/api/jobs/${jobId}/render-clips`,
+    { scope, count }
+  );
 }
 
 export function retryJobRequest(jobId: string, stage?: string) {
-  return api<{ ok: boolean; fromStage: string }>(`/api/jobs/${jobId}/retry`, {
-    method: 'POST',
-    body: JSON.stringify({ stage }),
-  });
+  return postJson<{ ok: boolean; fromStage: string }>(`/api/jobs/${jobId}/retry`, { stage });
 }
 
 export function rescoreJobRequest(jobId: string) {
-  return api(`/api/jobs/${jobId}/rescore`, { method: 'POST', body: JSON.stringify({}) });
+  return postJson(`/api/jobs/${jobId}/rescore`);
 }
 
 export function pauseJobRequest(jobId: string) {
-  return api<{ ok: boolean; where: string; status: string }>(`/api/jobs/${jobId}/pause`, {
-    method: 'POST',
-    body: JSON.stringify({}),
-  });
+  return postJson<{ ok: boolean; where: string; status: string }>(`/api/jobs/${jobId}/pause`);
 }
 
 export function resumeJobRequest(jobId: string, stage?: string) {
-  return api<{ ok: boolean; fromStage: string; status: string }>(`/api/jobs/${jobId}/resume`, {
-    method: 'POST',
-    body: JSON.stringify(stage ? { stage } : {}),
-  });
+  return postJson<{ ok: boolean; fromStage: string; status: string }>(
+    `/api/jobs/${jobId}/resume`,
+    stage ? { stage } : {}
+  );
 }
 
 export function cancelJobRequest(jobId: string) {
-  return api(`/api/jobs/${jobId}/cancel`, { method: 'POST', body: JSON.stringify({}) });
+  return postJson(`/api/jobs/${jobId}/cancel`);
 }
 
 export function deleteJobRequest(jobId: string) {
-  return api('/api/jobs', { method: 'DELETE', body: JSON.stringify({ id: jobId }) });
+  return jsonRequest('/api/jobs', 'DELETE', { id: jobId });
 }

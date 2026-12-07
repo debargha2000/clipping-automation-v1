@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createJobRecord, listJobs } from '../../db/repositories.js';
+import { isPathInside, removeFileSafeSync } from '../../infra/process.js';
 import { cancelJob, enqueueJob } from '../../pipeline/queue.js';
 import { loadSignalsOverview } from '../../pipeline/signals.js';
 import { readJsonBody, sendJson } from '../io.js';
@@ -10,8 +11,9 @@ export async function handleJobCrudRoutes({ req, res, reqUrl, pathname, db, dirs
   if (pathname === '/api/jobs' && req.method === 'GET') {
     const id = reqUrl.searchParams.get('id');
     if (id) {
-      const bundle = requireJobBundle(db, id, { includeWords: false });
-      sendJson(res, 200, { ...bundle, signals: loadSignalsOverview(dirs.jobsDir, id) });
+      const jobId = requireUuid(id);
+      const bundle = requireJobBundle(db, jobId, { includeWords: false });
+      sendJson(res, 200, { ...bundle, signals: loadSignalsOverview(dirs.jobsDir, jobId) });
       return true;
     }
     sendJson(res, 200, listJobs(db));
@@ -20,8 +22,9 @@ export async function handleJobCrudRoutes({ req, res, reqUrl, pathname, db, dirs
 
   const jobMatch = pathname.match(/^\/api\/jobs\/([^/]+)$/);
   if (jobMatch && req.method === 'GET') {
-    const bundle = requireJobBundle(db, jobMatch[1], { includeWords: false });
-    sendJson(res, 200, { ...bundle, signals: loadSignalsOverview(dirs.jobsDir, jobMatch[1]) });
+    const jobId = requireUuid(jobMatch[1]);
+    const bundle = requireJobBundle(db, jobId, { includeWords: false });
+    sendJson(res, 200, { ...bundle, signals: loadSignalsOverview(dirs.jobsDir, jobId) });
     return true;
   }
 
@@ -45,14 +48,11 @@ export async function handleJobCrudRoutes({ req, res, reqUrl, pathname, db, dirs
     }
     const existingJob = db.prepare('SELECT source_type, source_path FROM jobs WHERE id = ?').get(jobId);
     db.prepare('DELETE FROM jobs WHERE id = ?').run(jobId);
-    if (existingJob?.source_type === 'file' && existingJob.source_path) {
-      const rp = path.resolve(existingJob.source_path);
-      if (rp.startsWith(path.resolve(dirs.uploadsDir) + path.sep)) {
-        try { fs.unlinkSync(rp); } catch {}
-      }
+    if (existingJob?.source_type === 'file' && isPathInside(existingJob.source_path, dirs.uploadsDir)) {
+      removeFileSafeSync(existingJob.source_path);
     }
     const jobDir = path.resolve(path.join(dirs.jobsDir, jobId));
-    if (jobDir.startsWith(path.resolve(dirs.jobsDir) + path.sep) && fs.existsSync(jobDir)) {
+    if (isPathInside(jobDir, dirs.jobsDir) && fs.existsSync(jobDir)) {
       fs.rmSync(jobDir, { recursive: true, force: true });
     }
     sendJson(res, 200, { ok: true });

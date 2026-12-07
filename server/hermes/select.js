@@ -6,7 +6,7 @@ import { normalizeCandidates, selectClipsHeuristicFallback } from './heuristics.
 import { preflightHermesModel } from './preflight.js';
 import { getCachedHermesProbe } from './probe.js';
 import { critiqueCandidatesWithHermes } from './prompt.js';
-import { chunkTranscriptIntoChapters } from './transcript.js';
+import { chunkTranscriptIntoChapters, computeClipWindowBounds } from './transcript.js';
 
 export async function selectClipsWithHermes({
   job,
@@ -29,22 +29,17 @@ export async function selectClipsWithHermes({
 }) {
   const { hermes } = resolveBinaries();
   const cfg = getConfig().hermes;
-  const dur = Math.max(2, Number(durationSec) || 30);
   const discoveryMode = discoveryModeOverride || job.discovery_mode || 'fixed';
   const isAllBest = discoveryMode === 'all_best';
   const minScore = isAllBest ? Math.max(0, Math.min(95, Number(job.min_score ?? 55))) : 0;
   const allowNearDuplicates = !isAllBest && excludedIntervals.length === 0;
   const allowSparseBackfill = !isAllBest;
-  const targetCount = targetCountOverride != null
+  const requestedCount = targetCountOverride != null
     ? Math.max(1, Math.min(200, Number(targetCountOverride)))
     : isAllBest
-      ? Math.max(8, Math.min(48, Math.ceil(dur / 45)))
+      ? Math.max(8, Math.min(48, Math.ceil((Math.max(2, Number(durationSec) || 30)) / 45)))
       : Math.max(1, Math.min(200, Number(job.target_count) || 4));
-  const divisor = Math.max(2, Math.min(targetCount, Math.floor(dur / 4) || 2));
-  const minLen = Math.min(dur, dur < 30 ? Math.max(3, Math.floor((dur * 0.78) / divisor)) : 10);
-  const maxLen = (!isAllBest && targetCount > 1 && dur < 45)
-    ? Math.max(minLen + 1, Math.min(58, Math.floor((dur * 0.85) / Math.min(targetCount, 2))))
-    : Math.min(58, dur);
+  const { dur, count: targetCount, minLen, maxLen } = computeClipWindowBounds({ durationSec, targetCount: requestedCount, isAllBest });
   const normalize = (rawCandidates, overrides = {}) => normalizeCandidates({
     rawCandidates, durationSec: dur, targetCount, segments, memory, preset: job.preset,
     excludedIntervals, minScore, allowNearDuplicates, multimodalProfile, maxLenOverride: maxLen, ...overrides,

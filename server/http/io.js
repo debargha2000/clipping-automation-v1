@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { getConfig } from '../config.js';
+import { isPathInside } from '../infra/fs-ops.js';
 import { MIME_TYPES } from './constants.js';
 import { BadRequestError, PayloadTooLargeError } from './errors.js';
 
@@ -57,13 +58,8 @@ export function pipeFileWithErrors(res, filePath, opts = {}) {
 }
 
 export function sendJson(res, status, data) {
-  const body = JSON.stringify(data);
-  res.writeHead(status, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Filename, X-ClipSmith-Token',
-  });
-  res.end(body);
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(data));
 }
 
 export function serveVideoFile(req, res, filePath, { downloadName = null } = {}) {
@@ -138,8 +134,7 @@ export function serveStaticDist(req, res, pathname, staticDist) {
   }
   const staticRoot = path.resolve(staticDist);
   const candidate = path.resolve(staticRoot, pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, ''));
-  const insideStatic = candidate === staticRoot || candidate.startsWith(staticRoot + path.sep);
-  const fileToServe = insideStatic && fs.existsSync(candidate) && fs.statSync(candidate).isFile()
+  const fileToServe = isPathInside(candidate, staticRoot) && fs.existsSync(candidate) && fs.statSync(candidate).isFile()
     ? candidate
     : path.join(staticRoot, 'index.html');
   if (!fs.existsSync(fileToServe)) return false;

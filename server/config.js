@@ -2,9 +2,10 @@ import './paths.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { VALID_REASONINGS } from './db/constants.js';
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_ROOT = path.resolve(__dirname, '..');
-const VALID_REASONINGS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
 const VALID_RESOURCE_MODES = new Set(['auto', 'max', 'balanced', 'eco']);
 const DEFAULT_MAX_UPLOAD_BYTES = 4 * 1024 * 1024 * 1024;
 
@@ -40,11 +41,6 @@ function readBool(env, key, fallback = false) {
   return fallback;
 }
 
-function readReasoning(env, key, fallback = 'medium') {
-  const val = readStr(env, key, fallback).toLowerCase();
-  return VALID_REASONINGS.has(val) ? val : fallback;
-}
-
 function readEnum(env, key, validSet, fallback) {
   const val = readStr(env, key, fallback).toLowerCase();
   return validSet.has(val) ? val : fallback;
@@ -74,7 +70,7 @@ export function getConfig(env = process.env) {
     hermes: {
       model: readOptionalStr(env, 'HERMES_MODEL'),
       provider: readOptionalStr(env, 'HERMES_PROVIDER'),
-      reasoning: readReasoning(env, 'HERMES_REASONING', 'medium'),
+      reasoning: readEnum(env, 'HERMES_REASONING', VALID_REASONINGS, 'medium'),
       mode: readStr(env, 'HERMES_MODE', 'cli').toLowerCase(),
       vision: readBool(env, 'HERMES_VISION', false),
       runBudget: readInt(env, 'HERMES_RUN_BUDGET', 0, { min: 0 }),

@@ -1,4 +1,9 @@
 import crypto from 'node:crypto';
+import { insertFeedbackRow, listHermesMemory } from '../db/repositories.js';
+
+export function countHookWords(hook) {
+  return String(hook || '').trim().split(/\s+/).filter(Boolean).length;
+}
 
 export const ALLOWED_TAGS = [
   'laughter_spike',
@@ -63,7 +68,7 @@ export function weightForTag(memory, tag) {
 }
 
 export function scoreClipWithMemory({ baseScore = 55, tags = [], hook = '', memory = [] }) {
-  const hookWords = String(hook || '').trim().split(/\s+/).filter(Boolean).length;
+  const hookWords = countHookWords(hook);
   let boost = 0;
   for (const t of tags) {
     const w = weightForTag(memory, t);
@@ -145,7 +150,7 @@ export function computeFeedbackUpdates({ memory, clip, feedback }) {
     touch(t, `tag:${t}`, t.replace(/_/g, ' '));
   }
 
-  const hookWords = String(clip.hook || '').trim().split(/\s+/).filter(Boolean).length;
+  const hookWords = countHookWords(clip.hook);
   if (hookWords <= 6) {
     touch('hook_short', 'hook:short', 'Hook <= 6 words');
   } else {
@@ -184,4 +189,25 @@ export function applyMemoryUpdatesToDb(db, updates) {
       );
     }
   }
+}
+
+export function recordClipFeedbackAndLearn(db, clip, { decision = 'metrics', views = null, retention_pct = null, ctr_pct = null, viewer_rating = null, notes = null } = {}) {
+  const fb = {
+    id: crypto.randomUUID(),
+    clip_id: clip.id,
+    job_id: clip.job_id,
+    decision,
+    views,
+    retention_pct,
+    ctr_pct,
+    viewer_rating,
+    notes,
+    tags_snapshot: clip.tags,
+    hook_words: countHookWords(clip.hook),
+    created_at: new Date().toISOString(),
+  };
+  insertFeedbackRow(db, fb);
+  const updates = computeFeedbackUpdates({ memory: listHermesMemory(db), clip, feedback: fb });
+  applyMemoryUpdatesToDb(db, updates);
+  return updates.length;
 }

@@ -2,7 +2,7 @@ import { getConfig } from '../config.js';
 import { LOCAL_HOSTS } from './constants.js';
 import { sendJson } from './io.js';
 
-export function hostNameOf(hostHeader) {
+function hostNameOf(hostHeader) {
   if (!hostHeader) return '';
   try {
     return new URL(`http://${hostHeader}`).hostname.toLowerCase();
@@ -12,7 +12,7 @@ export function hostNameOf(hostHeader) {
 }
 
 /** Returns Origin when allowed, null when absent, false when present-but-disallowed. */
-export function allowedRequestOrigin(req) {
+function allowedRequestOrigin(req) {
   const origin = req.headers.origin;
   if (!origin) return null;
   try {
@@ -23,14 +23,14 @@ export function allowedRequestOrigin(req) {
   return false;
 }
 
-export function isAllowedHost(req) {
+function isAllowedHost(req) {
   const h = hostNameOf(req.headers.host);
   if (!h) return true;
   const extra = getConfig().server.host.toLowerCase();
   return LOCAL_HOSTS.has(h) || h === extra;
 }
 
-export function tokenOk(req) {
+function tokenOk(req) {
   const expected = getConfig().server.token;
   if (!expected) return true;
   return req.headers['x-clipsmith-token'] === expected || req.headers.authorization === `Bearer ${expected}`;

@@ -16,12 +16,34 @@ export function windowsTooClose(a, b, minGap) {
   return shorter > 0 && overlap / shorter > 0.4;
 }
 
-export function overlapsExcludedIntervals(cand, excludedIntervals = [], minGap = 6) {
+export function getTimelineBucketCount(durationSec) {
+  const dur = Math.max(1, Number(durationSec) || 0);
+  return dur > 1200 ? Math.min(12, Math.max(4, Math.round(dur / 1800))) : 4;
+}
+
+export function timelineBucketIndex(startSec, endSec, durationSec, bucketCount) {
+  const dur = Math.max(1, Number(durationSec) || 1);
+  const mid = (Number(startSec || 0) + Number(endSec || 0)) * 0.5;
+  return Math.min(bucketCount - 1, Math.max(0, Math.floor((mid / dur) * bucketCount)));
+}
+
+export function computeClipWindowBounds({ durationSec, targetCount = 4, isAllBest = false }) {
+  const dur = Math.max(2, Number(durationSec) || 30);
+  const count = Math.max(1, Math.min(200, Number(targetCount) || 3));
+  const divisor = Math.max(2, Math.min(count, Math.floor(dur / 4) || 2));
+  const minLen = Math.min(dur, dur < 30 ? Math.max(2, Math.floor((dur * 0.78) / divisor)) : 10);
+  const maxLen = (!isAllBest && count > 1 && dur < 45)
+    ? Math.max(minLen + 1, Math.min(58, Math.floor((dur * 0.85) / Math.min(count, 2))))
+    : Math.min(58, dur);
+  return { dur, count, minLen, maxLen };
+}
+
+function overlapsExcludedIntervals(cand, excludedIntervals = [], minGap = 6) {
   return (excludedIntervals || []).some(ex => windowsTooClose(cand, ex, minGap));
 }
 
 /**
- * Select distinct non-overlapping windows sorted best-first, optionally filling remaining slots.
+ * Select distinct non-overlapping windows sorted best-first, stratifying long streams cleanly across buckets.
  */
 export function dedupeRankedWindows(candidates, { count, minGap, allowNearDuplicates = false, excludedIntervals = [], durationSec = 0 }) {
   const available = (candidates || []).filter(c => !overlapsExcludedIntervals(c, excludedIntervals, minGap));
@@ -29,11 +51,10 @@ export function dedupeRankedWindows(candidates, { count, minGap, allowNearDuplic
 
   const picked = [];
   if (durationSec > 1200 && count >= 12 && available.length > 0) {
-    const bucketCount = Math.min(12, Math.max(4, Math.round(durationSec / 1800)));
+    const bucketCount = getTimelineBucketCount(durationSec);
     const bucketBest = new Map();
     for (const cand of available) {
-      const mid = (Number(cand.start_sec || 0) + Number(cand.end_sec || 0)) * 0.5;
-      const b = Math.min(bucketCount - 1, Math.max(0, Math.floor((mid / durationSec) * bucketCount)));
+      const b = timelineBucketIndex(cand.start_sec, cand.end_sec, durationSec, bucketCount);
       if (!bucketBest.has(b) && !picked.some(p => windowsTooClose(p, cand, minGap))) {
         bucketBest.set(b, cand);
         picked.push(cand);

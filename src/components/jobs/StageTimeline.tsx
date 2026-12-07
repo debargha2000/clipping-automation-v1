@@ -1,21 +1,25 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Clock, Loader2, Pause, Play, RotateCcw } from 'lucide-react';
-import type { Stage } from '../../lib/api';
-
-function formatElapsedMs(ms: number) {
-  const sec = Math.max(0, Math.floor(ms / 1000));
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return m > 0 ? `${m}m ${String(s).padStart(2, '0')}s` : `${s}s`;
-}
+import { formatElapsedMs, type Stage } from '../../lib/api';
+import { ProgressBar } from '../ui/Primitives';
 
 const STAGE_STYLE_MAP = {
-  queued: { icon: Clock, color: 'text-[var(--color-ink-mute)]', bg: 'bg-[#141821]', chip: 'queued' },
-  running: { icon: Loader2, color: 'text-[var(--color-warn)]', bg: 'bg-[#1d1706]', chip: 'running' },
-  paused: { icon: Pause, color: 'text-[#60a5fa]', bg: 'bg-[#0f1b29]', chip: 'paused' },
-  done: { icon: CheckCircle2, color: 'text-[var(--color-accent)]', bg: 'bg-[#111a0f]', chip: 'done' },
-  failed: { icon: AlertTriangle, color: 'text-[var(--color-danger)]', bg: 'bg-[#1b0f0f]', chip: 'failed' },
+  queued: { icon: Clock, color: 'text-[var(--color-ink-mute)]', bg: 'bg-[#141821]', barColor: 'bg-[#252b38]', chip: 'queued' },
+  running: { icon: Loader2, color: 'text-[var(--color-warn)]', bg: 'bg-[#1d1706]', barColor: 'bg-[var(--color-warn)]', chip: 'running' },
+  paused: { icon: Pause, color: 'text-[#60a5fa]', bg: 'bg-[#0f1b29]', barColor: 'bg-[#60a5fa]', chip: 'paused' },
+  done: { icon: CheckCircle2, color: 'text-[var(--color-accent)]', bg: 'bg-[#111a0f]', barColor: 'bg-[var(--color-accent)]', chip: 'done' },
+  failed: { icon: AlertTriangle, color: 'text-[var(--color-danger)]', bg: 'bg-[#1b0f0f]', barColor: 'bg-[var(--color-danger)]', chip: 'failed' },
 } as const;
+
+const STAGE_WEIGHTS: Record<string, number> = {
+  ingest: 15,
+  transcribe: 25,
+  score: 25,
+  cut: 5,
+  edit: 5,
+  render: 20,
+  package: 5,
+};
 
 function StageRow({
   s,
@@ -38,15 +42,6 @@ function StageRow({
   const elapsedLabel = Number.isFinite(startedMs)
     ? formatElapsedMs((Number.isFinite(finishedMs) ? finishedMs : nowMs) - startedMs)
     : null;
-  const barColor = s.status === 'failed'
-    ? 'bg-[var(--color-danger)]'
-    : s.status === 'running'
-      ? 'bg-[var(--color-warn)]'
-      : s.status === 'paused'
-        ? 'bg-[#60a5fa]'
-        : s.status === 'done'
-          ? 'bg-[var(--color-accent)]'
-          : 'bg-[#252b38]';
 
   return (
     <li className="pl-6 relative">
@@ -57,16 +52,12 @@ function StageRow({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-sm text-[var(--color-ink)]">{s.label}</span>
-            {elapsedLabel && (
-              <span className="mono text-[10px] text-[var(--color-ink-mute)]">· {elapsedLabel}</span>
-            )}
+            {elapsedLabel && <span className="mono text-[10px] text-[var(--color-ink-mute)]">· {elapsedLabel}</span>}
           </div>
           <div className={`text-xs mono mt-0.5 break-words ${s.status === 'failed' ? 'text-[var(--color-danger)]' : 'text-[var(--color-ink-mute)]'}`}>
             {s.error || s.note}
           </div>
-          <div className="mt-2 h-1.5 w-full rounded-full bg-[#141821] overflow-hidden">
-            <div className={`h-full transition-all duration-300 ${barColor}`} style={{ width: `${pct}%` }} />
-          </div>
+          <ProgressBar pct={pct} colorClass={info.barColor} className="mt-2 h-1.5" />
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {s.status === 'paused' && onResume && (
@@ -91,16 +82,6 @@ function StageRow({
     </li>
   );
 }
-
-const STAGE_WEIGHTS: Record<string, number> = {
-  ingest: 15,
-  transcribe: 25,
-  score: 25,
-  cut: 5,
-  edit: 5,
-  render: 20,
-  package: 5,
-};
 
 export function StageTimeline({
   stages,
@@ -153,9 +134,7 @@ export function StageTimeline({
           rendered: {renderedCount}/{totalClips} · approved: {approved} · rejected: {rejected}
         </div>
       </div>
-      <div className="mb-5 h-1.5 w-full rounded-full bg-[#141821] overflow-hidden">
-        <div className="h-full bg-[var(--color-accent)] transition-all duration-300" style={{ width: `${overallPct}%` }} />
-      </div>
+      <ProgressBar pct={overallPct} className="mb-5 h-1.5" />
 
       <ol className="relative border-l border-[var(--color-line)] ml-2 space-y-4">
         {stages.map(s => (

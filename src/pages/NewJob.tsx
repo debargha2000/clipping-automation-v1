@@ -3,70 +3,58 @@ import { useNavigate } from 'react-router-dom';
 import { Info, Loader2, Sparkles } from 'lucide-react';
 import { JobOptionsForm } from '../components/jobs/new/JobOptionsForm';
 import { JobSourceForm } from '../components/jobs/new/JobSourceForm';
-import { api, errMsg, uploadVideoFile, type HealthInfo, type HermesReasoningLevel } from '../lib/api';
-import { createJobRequest } from '../lib/jobsApi';
-import { fetchAllStorage, formatBytes } from '../lib/storageApi';
-
-function pickClosestReasoning(efforts: HermesReasoningLevel[], current: HermesReasoningLevel): HermesReasoningLevel {
-  if (efforts.length === 0) return 'medium';
-  if (efforts.includes(current)) return current;
-  if (efforts.includes('medium')) return 'medium';
-  return efforts[Math.floor(efforts.length / 2)];
-}
+import {
+  DEFAULT_JOB_FORM_VALUES,
+  estimateVodDiskText,
+  pickClosestReasoning,
+  resolveModelEfforts,
+  type JobFormValues,
+} from '../components/jobs/new/jobFormOptions';
+import {
+  createJobRequest,
+  errMsg,
+  fetchAllStorage,
+  fetchHealth,
+  formatBytes,
+  uploadVideoFile,
+  type HealthInfo,
+} from '../lib/api';
 
 export default function NewJob() {
   const nav = useNavigate();
   const [sourceType, setSourceType] = useState<'file' | 'url'>('file');
-  const [sourceQuality, setSourceQuality] = useState<'360' | '480' | '720' | '1080'>('1080');
   const [file, setFile] = useState<File | null>(null);
   const [uploadPct, setUploadPct] = useState<number>(0);
   const [url, setUrl] = useState('');
   const [authorized, setAuthorized] = useState(false);
   const [title, setTitle] = useState('');
-  const [preset, setPreset] = useState('podcast');
-  const [reframeMode, setReframeMode] = useState<'dynamic_crop' | 'blur_fit' | 'center_crop' | 'split_screen'>('dynamic_crop');
-  const [discoveryMode, setDiscoveryMode] = useState<'all_best' | 'fixed'>('all_best');
-  const [renderPolicy, setRenderPolicy] = useState<'top_n' | 'on_demand' | 'all'>('top_n');
-  const [hermesModel, setHermesModel] = useState('');
-  const [hermesReasoning, setHermesReasoning] = useState<HermesReasoningLevel>('medium');
+  const [values, setValues] = useState<JobFormValues>(DEFAULT_JOB_FORM_VALUES);
   const [health, setHealth] = useState<HealthInfo | null>(null);
   const [diskFreeBytes, setDiskFreeBytes] = useState<number | null>(null);
-  const [subtitleStyle, setSubtitleStyle] = useState<'karaoke' | 'bold' | 'clean'>('karaoke');
-  const [showHookBanner, setShowHookBanner] = useState(true);
-  const [renderTopN, setRenderTopN] = useState(6);
-  const [minScore, setMinScore] = useState(55);
-  const [count, setCount] = useState(6);
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  const availableModels = health?.hermes?.models || [];
-  const selectedModelMeta = hermesModel
-    ? availableModels.find(m => m.id === hermesModel)
-    : null;
-  const supportedReasonings = selectedModelMeta?.supportedEfforts
-    || health?.hermes?.reasoningCaps?.supportedEfforts
-    || (['low', 'medium', 'high'] as HermesReasoningLevel[]);
-  const reasoningMandatory = selectedModelMeta?.mandatory ?? health?.hermes?.reasoningCaps?.mandatory ?? false;
+  const patchValues = (patch: Partial<JobFormValues>) => setValues(prev => ({ ...prev, ...patch }));
 
   useEffect(() => {
-    api<HealthInfo>('/api/health').then(h => {
+    fetchHealth().then(h => {
       setHealth(h);
       const initialEfforts = h?.hermes?.reasoningCaps?.supportedEfforts;
       if (initialEfforts?.length) {
-        setHermesReasoning(prev => pickClosestReasoning(initialEfforts, prev));
+        setValues(prev => ({ ...prev, hermesReasoning: pickClosestReasoning(initialEfforts, prev.hermesReasoning) }));
       }
     }).catch(() => {});
     fetchAllStorage().then(s => setDiskFreeBytes(s.diskFreeBytes)).catch(() => {});
   }, []);
 
   function handleModelChange(nextModel: string) {
-    setHermesModel(nextModel);
-    const meta = nextModel ? availableModels.find(m => m.id === nextModel) : null;
-    const efforts = meta?.supportedEfforts
-      || health?.hermes?.reasoningCaps?.supportedEfforts
-      || (['low', 'medium', 'high'] as HermesReasoningLevel[]);
-    setHermesReasoning(prev => pickClosestReasoning(efforts, prev));
+    const { efforts } = resolveModelEfforts(health, nextModel);
+    setValues(prev => ({
+      ...prev,
+      hermesModel: nextModel,
+      hermesReasoning: pickClosestReasoning(efforts, prev.hermesReasoning),
+    }));
   }
 
   async function submit(e: React.FormEvent) {
@@ -92,30 +80,28 @@ export default function NewJob() {
     try {
       let sourcePath: string | null = null;
       if (sourceType === 'file' && file) {
-        setStatusMsg('Uploading video to local workspace…');
-        const uploaded = await uploadVideoFile(file, pct => setUploadPct(pct));
-        sourcePath = uploaded.file_path;
+        setStatusMsg(`Uploading ${file.name}…`);
+        const up = await uploadVideoFile(file, pct => setUploadPct(pct));
+        sourcePath = up.file_path;
       }
-
-      setStatusMsg('Queueing local pipeline job…');
+      setStatusMsg('Queuing job & starting local worker…');
       const { id } = await createJobRequest({
         source_type: sourceType,
-        stream_url: sourceType === 'url' ? url.trim() : '',
+        stream_url: sourceType === 'url' ? url.trim() : `local://${file?.name}`,
         source_path: sourcePath,
-        authorized: sourceType === 'file' ? true : authorized,
         title: title.trim() || (file ? file.name.replace(/\.[^.]+$/, '') : 'Untitled stream'),
-        preset,
-        reframe_mode: reframeMode,
-        discovery_mode: discoveryMode,
-        render_policy: renderPolicy,
-        render_top_n: renderTopN,
-        min_score: minScore,
-        hermes_reasoning: hermesReasoning,
-        hermes_model: hermesModel || null,
-        source_quality: sourceQuality,
-        subtitle_style: subtitleStyle,
-        show_hook_banner: showHookBanner,
-        target_count: count,
+        preset: values.preset,
+        reframe_mode: values.reframeMode,
+        discovery_mode: values.discoveryMode,
+        render_policy: values.renderPolicy,
+        render_top_n: values.renderTopN,
+        min_score: values.minScore,
+        hermes_reasoning: values.hermesReasoning,
+        hermes_model: values.hermesModel || null,
+        source_quality: values.sourceQuality,
+        subtitle_style: values.subtitleStyle,
+        show_hook_banner: values.showHookBanner,
+        target_count: values.count,
       });
       nav(`/jobs/${id}`);
     } catch (e: unknown) {
@@ -125,6 +111,10 @@ export default function NewJob() {
       setBusy(false);
     }
   }
+
+  const lowDiskWarning =
+    (sourceType === 'url' && values.sourceQuality === '1080' && values.renderPolicy === 'all') ||
+    (diskFreeBytes != null && diskFreeBytes < 15 * 1024 ** 3);
 
   return (
     <div className="max-w-3xl mx-auto">
@@ -162,48 +152,23 @@ export default function NewJob() {
 
         <JobOptionsForm
           sourceType={sourceType}
-          sourceQuality={sourceQuality}
-          onSourceQualityChange={setSourceQuality}
-          preset={preset}
-          onPresetChange={setPreset}
-          reframeMode={reframeMode}
-          onReframeModeChange={setReframeMode}
-          subtitleStyle={subtitleStyle}
-          onSubtitleStyleChange={setSubtitleStyle}
-          showHookBanner={showHookBanner}
-          onShowHookBannerChange={setShowHookBanner}
-          hermesModel={hermesModel}
-          onHermesModelChange={handleModelChange}
-          activeHermesModel={health?.hermes?.model || null}
-          availableModels={availableModels}
-          supportedReasonings={supportedReasonings}
-          reasoningMandatory={reasoningMandatory}
-          hermesReasoning={hermesReasoning}
-          onHermesReasoningChange={setHermesReasoning}
-          discoveryMode={discoveryMode}
-          onDiscoveryModeChange={setDiscoveryMode}
-          minScore={minScore}
-          onMinScoreChange={setMinScore}
-          count={count}
-          onCountChange={setCount}
-          renderPolicy={renderPolicy}
-          onRenderPolicyChange={setRenderPolicy}
-          renderTopN={renderTopN}
-          onRenderTopNChange={setRenderTopN}
+          values={values}
+          health={health}
+          onChange={patchValues}
+          onModelChange={handleModelChange}
         />
 
         <div className="card p-3 bg-[#10141c] border-[#252c3d] text-xs mono text-[var(--color-ink-dim)] space-y-1">
           <div>
             <strong className="text-[var(--color-ink)]">Disk estimate:</strong>{' '}
             {sourceType === 'url'
-              ? `${sourceQuality}p VOD averages ~${sourceQuality === '1080' ? '1.8–2.5' : sourceQuality === '720' ? '0.8–1.2' : sourceQuality === '480' ? '0.4–0.6' : '0.2–0.3'} GB/hr source (${sourceQuality === '1080' ? '18–25 GB' : sourceQuality === '480' ? '4–6 GB' : 'varies'} on 10h streams) + rendered clips.`
+              ? estimateVodDiskText(values.sourceQuality)
               : file
                 ? `Selected file is ${formatBytes(file.size)}; reserve ~2x source size for audio/MP4 outputs.`
                 : 'Reserve ~2x source size when rendering many 1080×1920 MP4 clips.'}
             {diskFreeBytes != null && ` Free space: ${formatBytes(diskFreeBytes)}.`}
           </div>
-          {((sourceType === 'url' && sourceQuality === '1080' && renderPolicy === 'all') ||
-            (diskFreeBytes != null && diskFreeBytes < 15 * 1024 ** 3)) && (
+          {lowDiskWarning && (
             <div className="text-[var(--color-warn)]">
               Warning: consider 480p preset + Top N / On-demand rendering on multi-hour VODs to avoid heavy disk usage.
             </div>
@@ -221,7 +186,7 @@ export default function NewJob() {
           <button className="btn btn-primary" disabled={busy} type="submit">
             {busy ? <><Loader2 size={14} className="animate-spin" /> starting…</> : <><Sparkles size={14} /> Start pipeline</>}
           </button>
-          <span className="text-xs mono text-[var(--color-ink-mute)]">Hermes CLI + learned memory weights</span>
+          <span className="text-xs text-[var(--color-ink-mute)] mono">Local job · zero cloud charges</span>
         </div>
       </form>
     </div>

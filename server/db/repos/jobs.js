@@ -90,13 +90,17 @@ export function createJobRecord(db, {
   return getJobBundle(db, id);
 }
 
-export function getJobBundle(db, id, { includeWords = true } = {}) {
+export function getJobBundle(db, id, { includeWords = true, includeTranscript = true, includeRuns = true } = {}) {
   const job = serializeJob(db.prepare('SELECT * FROM jobs WHERE id = ?').get(id));
   if (!job) return null;
   const stages = db.prepare('SELECT * FROM pipeline_stages WHERE job_id = ? ORDER BY position ASC').all(id).map(serializeStage);
   const clips = db.prepare('SELECT * FROM clips WHERE job_id = ? ORDER BY score DESC, start_sec ASC').all(id).map(serializeClip);
-  const transcript = db.prepare('SELECT * FROM transcript_segments WHERE job_id = ? ORDER BY idx ASC').all(id).map(r => serializeTranscriptSegment(r, { includeWords }));
-  const hermesRuns = db.prepare('SELECT * FROM hermes_runs WHERE job_id = ? ORDER BY created_at DESC LIMIT 10').all(id);
+  const transcript = includeTranscript
+    ? db.prepare('SELECT * FROM transcript_segments WHERE job_id = ? ORDER BY idx ASC').all(id).map(r => serializeTranscriptSegment(r, { includeWords }))
+    : [];
+  const hermesRuns = includeRuns
+    ? db.prepare('SELECT * FROM hermes_runs WHERE job_id = ? ORDER BY created_at DESC LIMIT 10').all(id)
+    : [];
   return { job, stages, clips, transcript, hermesRuns };
 }
 

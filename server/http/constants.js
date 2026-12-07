@@ -1,3 +1,5 @@
+import { PIPELINE_STAGE_DEFS, VALID_REASONINGS } from '../db/constants.js';
+
 export const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
@@ -25,9 +27,9 @@ export const VALID_PRESETS = new Set(['gaming', 'irl', 'podcast', 'reaction']);
 export const VALID_REFRAMES = new Set(['dynamic_crop', 'blur_fit', 'center_crop', 'split_screen']);
 export const VALID_DISCOVERY_MODES = new Set(['fixed', 'all_best']);
 export const VALID_RENDER_POLICIES = new Set(['top_n', 'on_demand', 'all']);
-export const VALID_REASONINGS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
+export { VALID_REASONINGS };
 export const VALID_SOURCE_QUALITIES = new Set(['360', '480', '720', '1080']);
 export const VALID_SUBTITLE_STYLES = new Set(['karaoke', 'bold', 'clean']);
 export const VALID_CLIP_STATUSES = new Set(['pending', 'approved', 'rejected']);
-export const STAGE_KEYS = ['ingest', 'transcribe', 'score', 'cut', 'edit', 'render', 'package'];
+export const STAGE_KEYS = PIPELINE_STAGE_DEFS.map(s => s.key);
 export const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
