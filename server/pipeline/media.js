@@ -2,118 +2,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getConfig } from '../config.js';
 import { runProcess } from '../infra/process.js';
-import { PROJECT_ROOT, ensureDataDirs, resolveBinaries } from '../paths.js';
+import { ensureDataDirs, resolveBinaries } from '../paths.js';
 import {
   buildAssContent,
   buildClipCaptionCues,
   buildSrtContent,
   escapeFfmpegFilterPath,
 } from '../subtitles.js';
+import { analyzeDynamicCrop, buildDynamicCropFilter, resolveVideoDecodeArgs, resolveVideoEncoderArgs } from './framing.js';
+import { detectAudioPeaks, probeMedia, probeWhisperRuntime } from './probe.js';
+import { createFfmpegProgressParser } from './progress.js';
+import { assertClipSeekSync } from './seek-guard.js';
 
-let _whisperRuntimeCache = null;
-let _whisperProbePromise = null;
-
-export async function probeWhisperRuntime({ force = false } = {}) {
-  const { python } = resolveBinaries();
-  const model = getConfig().whisper.model;
-  if (!python) {
-    return { available: false, device: 'unavailable', cuda: false, model };
-  }
-  if (!force && _whisperRuntimeCache) return _whisperRuntimeCache;
-  if (!_whisperProbePromise) {
-    const scriptDir = path.join(PROJECT_ROOT, 'scripts');
-    _whisperProbePromise = runProcess(python, [
-      '-c',
-      'import sys; sys.path.insert(0, sys.argv[1]); import transcribe; print("cuda" if transcribe._can_use_cuda() else "cpu_int8")',
-      scriptDir,
-    ])
-      .then(res => {
-        const out = String(res.stdout || '').trim();
-        const cuda = out === 'cuda';
-        _whisperRuntimeCache = {
-          available: res.code === 0,
-          device: res.code === 0 ? (cuda ? 'cuda' : 'cpu_int8') : 'unavailable',
-          cuda,
-          model,
-        };
-        return _whisperRuntimeCache;
-      })
-      .catch(() => ({ available: false, device: 'unavailable', cuda: false, model }))
-      .finally(() => { _whisperProbePromise = null; });
-  }
-  return _whisperProbePromise;
-}
-
-export async function probeMedia(filePath, { onChild = null } = {}) {
-  const { ffprobe } = resolveBinaries();
-  if (!ffprobe) throw new Error('ffprobe binary not found');
-  const res = await runProcess(ffprobe, [
-    '-v', 'error',
-    '-show_entries', 'format=duration,size:stream=codec_type,width,height:stream_side_data=side_type,rotation',
-    '-of', 'json',
-    filePath,
-  ], { onChild });
-  if (res.code !== 0) {
-    throw new Error(`ffprobe failed: ${res.stderr.trim() || 'invalid media file'}`);
-  }
-  const info = JSON.parse(res.stdout || '{}');
-  const streams = Array.isArray(info.streams) ? info.streams : [];
-  const videoStream = streams.find(s => s.codec_type === 'video');
-  const audioStream = streams.find(s => s.codec_type === 'audio');
-  const durationSec = Number(info.format?.duration || 0);
-  if (!videoStream || !Number.isFinite(durationSec) || durationSec <= 0) {
-    throw new Error('Source does not contain a valid playable video stream');
-  }
-  let width = Number(videoStream.width || 0);
-  let height = Number(videoStream.height || 0);
-  const sideData = Array.isArray(videoStream.side_data_list) ? videoStream.side_data_list : [];
-  const rotation = Number(sideData.find(s => Number(s.rotation) !== 0)?.rotation || 0);
-  if (Math.abs(rotation) === 90 && width > 0 && height > 0) {
-    [width, height] = [height, width];
-  }
-  return {
-    durationSec,
-    width,
-    height,
-    hasAudio: Boolean(audioStream),
-  };
-}
-
-export async function detectAudioPeaks(wavPath, { onChild = null } = {}) {
-  const { ffprobe } = resolveBinaries();
-  if (!ffprobe) return [];
-  try {
-    const escaped = path.basename(wavPath).replace(/'/g, "\\'");
-    const res = await runProcess(ffprobe, [
-      '-v', 'error',
-      '-f', 'lavfi',
-      '-i', `amovie='${escaped}',asetnsamples=n=16000,astats=metadata=1:reset=1`,
-      '-show_entries', 'frame=pkt_pts_time:frame_tags=lavfi.astats.Overall.RMS_level',
-      '-of', 'csv=p=0',
-    ], { cwd: path.dirname(path.resolve(wavPath)), onChild });
-    if (res.code !== 0) return [];
-    const samples = [];
-    for (const line of res.stdout.split(/\r?\n/)) {
-      const [tStr, dbStr] = line.split(',');
-      const t = Number(tStr);
-      const db = Number(dbStr);
-      if (Number.isFinite(t) && Number.isFinite(db) && db > -24) {
-        samples.push({ t, db });
-      }
-    }
-    samples.sort((a, b) => b.db - a.db);
-    const peaks = [];
-    for (const s of samples) {
-      if (peaks.length >= 40) break;
-      if (!peaks.some(p => Math.abs(p - s.t) < 2.5)) {
-        peaks.push(Number(s.t.toFixed(2)));
-      }
-    }
-    return peaks.sort((a, b) => a - b);
-  } catch {
-    return [];
-  }
-}
+export { detectAudioPeaks, probeMedia, probeWhisperRuntime };
 
 export function prepareClipSubtitles(
   db,
@@ -151,14 +52,26 @@ export function prepareClipSubtitles(
   return clips.length;
 }
 
-export function buildVideoFilter({ isPortrait, reframeMode, escapedAss }) {
-  if (isPortrait || reframeMode === 'center_crop') {
-    return `setpts=PTS-STARTPTS,scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,ass='${escapedAss}'`;
+export function buildVideoFilter({ isPortrait, reframeMode, escapedAss, clipDuration = 0, dynamicCropExpr = null, dualSpeaker = false }) {
+  const fade = Number(clipDuration) >= 3
+    ? `,fade=t=in:st=0:d=0.14,fade=t=out:st=${(Number(clipDuration) - 0.18).toFixed(2)}:d=0.18`
+    : '';
+  if (isPortrait) {
+    return `scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,unsharp=5:5:0.30:5:5:0.0,setsar=1${fade},ass='${escapedAss}'`;
+  }
+  if (reframeMode === 'dynamic_crop' && dualSpeaker) {
+    return `split=2[lsrc][rsrc];[lsrc]crop=iw*0.44:ih*0.86:iw*0.03:ih*0.07,scale=1080:960:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:960[top];[rsrc]crop=iw*0.44:ih*0.86:iw*0.53:ih*0.07,scale=1080:960:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:960[bot];[top][bot]vstack=inputs=2,unsharp=5:5:0.30:5:5:0.0,setsar=1${fade},ass='${escapedAss}'`;
+  }
+  if (reframeMode === 'dynamic_crop' && dynamicCropExpr) {
+    return `${dynamicCropExpr},scale=1080:1920:flags=lanczos,unsharp=5:5:0.35:5:5:0.0,setsar=1${fade},ass='${escapedAss}'`;
+  }
+  if (reframeMode === 'center_crop' || reframeMode === 'dynamic_crop') {
+    return `scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,unsharp=5:5:0.35:5:5:0.0,setsar=1${fade},ass='${escapedAss}'`;
   }
   if (reframeMode === 'split_screen') {
-    return `setpts=PTS-STARTPTS,split=2[topsrc][botsrc];[topsrc]crop=iw*0.32:ih*0.36:0:0,scale=1080:680:force_original_aspect_ratio=increase,crop=1080:680[cam];[botsrc]scale=1080:1240:force_original_aspect_ratio=increase,crop=1080:1240[main];[cam][main]vstack=inputs=2,setsar=1,ass='${escapedAss}'`;
+    return `split=2[topsrc][botsrc];[topsrc]crop=iw*0.32:ih*0.36:0:0,scale=1080:680:force_original_aspect_ratio=increase,crop=1080:680[cam];[botsrc]scale=1080:1240:force_original_aspect_ratio=increase,crop=1080:1240[main];[cam][main]vstack=inputs=2,setsar=1${fade},ass='${escapedAss}'`;
   }
-  return `setpts=PTS-STARTPTS,split=2[bg][fg];[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=24:6,eq=brightness=-0.12[bgb];[fg]scale=1080:-2:force_original_aspect_ratio=decrease[fgs];[bgb][fgs]overlay=(W-w)/2:(H-h)/2,setsar=1,ass='${escapedAss}'`;
+  return `split=2[bg][fg];[bg]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=24:6,eq=brightness=-0.12[bgb];[fg]scale=1080:-2:force_original_aspect_ratio=decrease:flags=lanczos[fgs];[bgb][fgs]overlay=(W-w)/2:(H-h)/2,setsar=1${fade},ass='${escapedAss}'`;
 }
 
 export function selectClipsToRender(clips, job) {
@@ -166,47 +79,114 @@ export function selectClipsToRender(clips, job) {
   if (policy === 'on_demand') return new Set();
   if (policy === 'all') return new Set(clips.map(c => c.id));
   const topN = Math.max(0, Math.min(200, Number(job?.render_top_n ?? 6)));
-  if (topN === 0) return new Set();
+  if (topN === 0 || clips.length === 0) return new Set();
+  if (clips.length <= topN) return new Set(clips.map(c => c.id));
+
+  // Stratified pick across timeline buckets when many candidates exist so Top-N
+  // spans early, mid, and late parts of a long stream instead of clustering near 0:00.
+  const picked = new Set();
+  if (clips.length > topN * 1.5 && topN >= 3) {
+    const starts = clips.map(c => Number(c.start_sec) || 0);
+    const minT = Math.min(...starts);
+    const span = Math.max(1, Math.max(...starts) - minT);
+    const bucketCount = Math.min(topN, 5);
+    for (let b = 0; b < bucketCount && picked.size < topN; b++) {
+      const lo = minT + (span * b) / bucketCount;
+      const hi = b === bucketCount - 1 ? minT + span + 1 : minT + (span * (b + 1)) / bucketCount;
+      const best = clips
+        .filter(c => Number(c.start_sec) >= lo && Number(c.start_sec) < hi && !picked.has(c.id))
+        .sort((a, b2) => Number(b2.score) - Number(a.score))[0];
+      if (best) picked.add(best.id);
+    }
+  }
   const ranked = [...clips].sort((a, b) => (Number(b.score) - Number(a.score)) || (Number(a.start_sec) - Number(b.start_sec)));
-  return new Set(ranked.slice(0, topN).map(c => c.id));
+  for (const c of ranked) {
+    if (picked.size >= topN) break;
+    picked.add(c.id);
+  }
+  return picked;
 }
 
-export async function renderSingleClip({ sourcePath, clip, outputPath, subtitlePath, videoWidth, videoHeight, reframeMode, onChild = null }) {
+export async function renderSingleClip({ sourcePath, clip, outputPath, subtitlePath, videoWidth, videoHeight, reframeMode, cropPlan = null, renderThreads = 0, onChild = null, onProgress = null }) {
   const { ffmpeg } = resolveBinaries();
   if (!ffmpeg) throw new Error('ffmpeg binary not found');
-  if (!subtitlePath) throw new Error(`Clip ${clip.id} has no subtitle file; run the edit stage first.`);
+  if (!subtitlePath || !fs.existsSync(subtitlePath)) {
+    throw new Error(`Clip ${clip.id} has no subtitle file; run the edit stage first.`);
+  }
 
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
   const startSec = Math.max(0, Number(clip.start_sec));
-  const durationSec = Math.max(1, Number(clip.end_sec) - startSec);
+  const meta = await probeMedia(sourcePath, { onChild });
+  const clampedEnd = meta.durationSec > 0 ? Math.min(meta.durationSec, Number(clip.end_sec)) : Number(clip.end_sec);
+  const durationSec = Math.max(1, clampedEnd - startSec);
   const escapedAss = escapeFfmpegFilterPath(path.basename(subtitlePath));
   const assCwd = path.dirname(path.resolve(subtitlePath));
 
-  const isPortrait = Number(videoWidth) > 0 && Number(videoHeight) > 0 && Number(videoWidth) <= Number(videoHeight);
-  const videoFilter = buildVideoFilter({ isPortrait, reframeMode, escapedAss });
+  await assertClipSeekSync(sourcePath, startSec, durationSec, {
+    baseStartTime: meta.startTime || 0,
+    sourceDuration: meta.durationSec,
+    onChild,
+  });
 
-  const audioFilter = durationSec >= 1.5
-    ? 'asetpts=PTS-STARTPTS,loudnorm=I=-16:TP=-1.5:LRA=11'
-    : 'asetpts=PTS-STARTPTS';
+  const srcW = Number(meta.width || videoWidth);
+  const srcH = Number(meta.height || videoHeight);
+  const isPortrait = srcW > 0 && srcH > 0 && srcW <= srcH;
 
-  const res = await runProcess(ffmpeg, [
-    '-y',
-    '-ss', startSec.toFixed(3),
-    '-i', path.resolve(sourcePath),
-    '-t', durationSec.toFixed(3),
-    '-vf', videoFilter,
-    '-af', audioFilter,
-    '-ac', '2',
-    '-c:v', 'libx264',
-    '-preset', 'veryfast',
-    '-crf', '22',
-    '-pix_fmt', 'yuv420p',
-    '-c:a', 'aac',
-    '-b:a', '128k',
-    '-ar', '44100',
-    '-movflags', '+faststart',
-    path.resolve(outputPath),
-  ], { cwd: assCwd, onChild, idleTimeoutMs: getConfig().media.ffmpegIdleTimeoutMs });
+  let framing = cropPlan;
+  let dynamicCropExpr = null;
+  if (!isPortrait && reframeMode === 'dynamic_crop') {
+    framing = framing || await analyzeDynamicCrop({
+      sourcePath, startSec, durationSec, videoWidth: srcW, videoHeight: srcH, onChild,
+    });
+    dynamicCropExpr = buildDynamicCropFilter(framing.keyframes, framing.medianX);
+  }
+  const useDualSpeaker = Boolean(!isPortrait && framing?.dualSpeaker && srcW / Math.max(1, srcH) >= 1.55);
+
+  const videoFilter = buildVideoFilter({
+    isPortrait, reframeMode, escapedAss, clipDuration: durationSec, dynamicCropExpr, dualSpeaker: useDualSpeaker,
+  });
+  const decodeArgs = await resolveVideoDecodeArgs();
+  const encoderArgs = await resolveVideoEncoderArgs({ renderThreads });
+
+  const runEncode = (dArgs, vArgs, vfExpr = videoFilter, useLoudnorm = true) => {
+    const args = [
+      '-y', ...dArgs, '-ss', startSec.toFixed(3), '-i', path.resolve(sourcePath), '-t', durationSec.toFixed(3),
+      '-map', '0:v:0', '-map', '0:a:0', '-vf', vfExpr,
+    ];
+    if (renderThreads > 0) args.push('-filter_threads', String(Math.max(1, Math.min(4, renderThreads))));
+    if (durationSec >= 1.5) {
+      const fadeOutAt = Math.max(0.2, durationSec - 0.14).toFixed(2);
+      const af = useLoudnorm
+        ? `loudnorm=I=-16:TP=-1.5:LRA=11,afade=t=in:st=0:d=0.05,afade=t=out:st=${fadeOutAt}:d=0.14`
+        : `afade=t=in:st=0:d=0.05,afade=t=out:st=${fadeOutAt}:d=0.14`;
+      args.push('-af', af);
+    }
+    args.push(
+      '-ac', '2', ...vArgs, '-fps_mode', 'cfr', '-avoid_negative_ts', 'make_zero',
+      '-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-movflags', '+faststart',
+      ...(onProgress ? ['-progress', 'pipe:1', '-nostats'] : []),
+      path.resolve(outputPath)
+    );
+    const parser = onProgress ? createFfmpegProgressParser(durationSec, info => onProgress(info)) : null;
+    return runProcess(ffmpeg, args, {
+      cwd: assCwd,
+      onChild,
+      idleTimeoutMs: getConfig().media.ffmpegIdleTimeoutMs,
+      ...(parser ? { onStdout: parser } : {}),
+    });
+  };
+
+  let res = await runEncode(decodeArgs, encoderArgs);
+  const cpuFallbackArgs = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-pix_fmt', 'yuv420p', ...(renderThreads > 0 ? ['-threads', String(renderThreads)] : [])];
+  if ((res.code !== 0 || !fs.existsSync(outputPath) || fs.statSync(outputPath).size === 0) && (decodeArgs.length > 0 || encoderArgs.includes('h264_nvenc') || encoderArgs.includes('h264_amf'))) {
+    try { fs.unlinkSync(outputPath); } catch {}
+    res = await runEncode([], cpuFallbackArgs);
+  }
+  if (res.code !== 0 || !fs.existsSync(outputPath) || fs.statSync(outputPath).size === 0) {
+    try { fs.unlinkSync(outputPath); } catch {}
+    const safeFilter = buildVideoFilter({ isPortrait, reframeMode: isPortrait ? 'center_crop' : 'blur_fit', escapedAss, clipDuration: durationSec });
+    res = await runEncode([], cpuFallbackArgs, safeFilter, false);
+  }
 
   if (res.code !== 0 || !fs.existsSync(outputPath) || fs.statSync(outputPath).size === 0) {
     throw new Error(`FFmpeg render failed for clip ${clip.id}: ${res.stderr.slice(-500)}`);

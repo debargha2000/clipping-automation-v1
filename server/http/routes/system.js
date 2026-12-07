@@ -13,6 +13,7 @@ import {
 import { applyMemoryUpdatesToDb, computeFeedbackUpdates } from '../../hermes/memory.js';
 import { probeHermesCli } from '../../hermes/cli.js';
 import { probeWhisperRuntime } from '../../pipeline/media.js';
+import { getSystemResourcesOverview } from '../../pipeline/resources.js';
 import { resolveBinaries } from '../../paths.js';
 import { ALLOWED_UPLOAD_EXTS } from '../constants.js';
 import { readJsonBody, safeSlug, sendJson, serveVideoFile } from '../io.js';
@@ -30,6 +31,7 @@ export async function handleSystemRoutes({ req, res, reqUrl, pathname, db, dirs 
   if (pathname === '/api/health' && req.method === 'GET') {
     const bins = resolveBinaries();
     const [cli, whisper] = await Promise.all([probeHermesCli(), probeWhisperRuntime()]);
+    const resources = await getSystemResourcesOverview({ whisperCuda: Boolean(whisper?.cuda) });
     sendJson(res, 200, {
       ok: true,
       storage: 'sqlite',
@@ -42,6 +44,7 @@ export async function handleSystemRoutes({ req, res, reqUrl, pathname, db, dirs 
       },
       hermes: cli,
       whisper,
+      resources,
       counts: getHealthCounts(db),
     });
     return true;

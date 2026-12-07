@@ -37,8 +37,8 @@ export function generateMoreClipsRequest(jobId: string, mode: 'fixed' | 'all_bes
   });
 }
 
-export function renderClipsBatchRequest(jobId: string, scope: 'approved' | 'next_n' | 'all', count: number) {
-  return api<{ ok: boolean; queued: number }>(`/api/jobs/${jobId}/render-clips`, {
+export function renderClipsBatchRequest(jobId: string, scope: 'approved' | 'next_n' | 'all' | 'failed', count: number) {
+  return api<{ ok: boolean; queued: number; clip_ids?: string[] }>(`/api/jobs/${jobId}/render-clips`, {
     method: 'POST',
     body: JSON.stringify({ scope, count }),
   });
@@ -53,6 +53,20 @@ export function retryJobRequest(jobId: string, stage?: string) {
 
 export function rescoreJobRequest(jobId: string) {
   return api(`/api/jobs/${jobId}/rescore`, { method: 'POST', body: JSON.stringify({}) });
+}
+
+export function pauseJobRequest(jobId: string) {
+  return api<{ ok: boolean; where: string; status: string }>(`/api/jobs/${jobId}/pause`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+
+export function resumeJobRequest(jobId: string, stage?: string) {
+  return api<{ ok: boolean; fromStage: string; status: string }>(`/api/jobs/${jobId}/resume`, {
+    method: 'POST',
+    body: JSON.stringify(stage ? { stage } : {}),
+  });
 }
 
 export function cancelJobRequest(jobId: string) {

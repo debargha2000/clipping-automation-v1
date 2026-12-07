@@ -11,6 +11,7 @@ import {
   VALID_REASONINGS,
   VALID_REFRAMES,
   VALID_RENDER_POLICIES,
+  VALID_SOURCE_QUALITIES,
   VALID_SUBTITLE_STYLES,
 } from './constants.js';
 import { BadRequestError, NotFoundError } from './errors.js';
@@ -72,7 +73,12 @@ export function parseCreateJobInput(body, dirs) {
   const reframeMode = body.reframe_mode || 'blur_fit';
   const discoveryMode = body.discovery_mode || 'fixed';
   const renderPolicy = body.render_policy || 'top_n';
-  const hermesReasoning = body.hermes_reasoning || getConfig().hermes.reasoning;
+  const hermesReasoning = String(body.hermes_reasoning || getConfig().hermes.reasoning).trim().toLowerCase();
+  const hermesModelRaw = body.hermes_model ? String(body.hermes_model).trim() : null;
+  if (hermesModelRaw && (!/^[a-zA-Z0-9._:/~-]{1,120}$/.test(hermesModelRaw) || hermesModelRaw.startsWith('-'))) {
+    throw new BadRequestError(`Invalid hermes_model "${hermesModelRaw}".`);
+  }
+  const sourceQuality = String(body.source_quality || '1080');
   const subtitleStyle = body.subtitle_style || 'karaoke';
   const showHookBanner = body.show_hook_banner !== false;
 
@@ -81,6 +87,7 @@ export function parseCreateJobInput(body, dirs) {
   if (!VALID_DISCOVERY_MODES.has(discoveryMode)) throw new BadRequestError(`Invalid discovery_mode "${discoveryMode}".`);
   if (!VALID_RENDER_POLICIES.has(renderPolicy)) throw new BadRequestError(`Invalid render_policy "${renderPolicy}".`);
   if (!VALID_REASONINGS.has(hermesReasoning)) throw new BadRequestError(`Invalid hermes_reasoning "${hermesReasoning}".`);
+  if (!VALID_SOURCE_QUALITIES.has(sourceQuality)) throw new BadRequestError(`Invalid source_quality "${sourceQuality}".`);
   if (!VALID_SUBTITLE_STYLES.has(subtitleStyle)) throw new BadRequestError(`Invalid subtitle_style "${subtitleStyle}".`);
 
   const parsedTopN = body.render_top_n == null ? 6 : Number(body.render_top_n);
@@ -103,6 +110,8 @@ export function parseCreateJobInput(body, dirs) {
     render_top_n: renderTopN,
     min_score: minScore,
     hermes_reasoning: hermesReasoning,
+    hermes_model: hermesModelRaw,
+    source_quality: sourceQuality,
     subtitle_style: subtitleStyle,
     show_hook_banner: showHookBanner,
     target_count: targetCount,

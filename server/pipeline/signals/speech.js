@@ -1,3 +1,5 @@
+import { snapBoundsToWords } from '../../hermes/word-snap.js';
+
 const EXCITEMENT_RE = /\b(wait|what|no way|oh my god|omg|bro|crazy|insane|unbelievable|actually|secret|honestly|never|always|clutch|how|why|look|laugh|haha|lmao)\b/gi;
 
 export function collectSpeechTimeline(segments, totalSecs) {
@@ -106,6 +108,12 @@ export function snapPeakWindowBounds({ peakSec, durationSec, sortedSegs, wps, au
     const desiredStart = Math.max(0, peakSec - maxLen * 0.6);
     start = Math.min(start, desiredStart);
     end = Math.min(dur, start + maxLen);
+  }
+
+  const wordSnapped = snapBoundsToWords({ start, end, dur, minLen, maxLen, segments: sortedSegs });
+  if (wordSnapped) {
+    start = wordSnapped.start;
+    end = wordSnapped.end;
   }
 
   while (start + minLen + 1 < end && Math.floor(start) < wps.length) {

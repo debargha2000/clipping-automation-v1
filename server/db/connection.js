@@ -64,6 +64,8 @@ function applySchema(db) {
       render_top_n INTEGER NOT NULL DEFAULT 6,
       min_score INTEGER NOT NULL DEFAULT 55,
       hermes_reasoning TEXT NOT NULL DEFAULT 'medium',
+      hermes_model TEXT,
+      source_quality TEXT NOT NULL DEFAULT '1080',
       subtitle_style TEXT NOT NULL DEFAULT 'karaoke',
       show_hook_banner INTEGER NOT NULL DEFAULT 1,
       target_count INTEGER NOT NULL DEFAULT 6,
@@ -74,6 +76,7 @@ function applySchema(db) {
       video_width INTEGER,
       video_height INTEGER,
       clips_generated INTEGER NOT NULL DEFAULT 0,
+      progress_pct INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -87,6 +90,7 @@ function applySchema(db) {
       requires_worker INTEGER NOT NULL DEFAULT 0,
       note TEXT NOT NULL DEFAULT '',
       status TEXT NOT NULL DEFAULT 'queued',
+      progress INTEGER NOT NULL DEFAULT 0,
       error TEXT,
       started_at TEXT,
       finished_at TEXT
@@ -180,7 +184,9 @@ function applySchema(db) {
     const cols = db.prepare(`PRAGMA table_info(${table})`).all().map(c => c.name);
     if (!cols.includes(col)) {
       db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def};`);
+      return true;
     }
+    return false;
   };
   ensureCol('jobs', 'source_key', 'TEXT');
   ensureCol('jobs', 'discovery_mode', "TEXT NOT NULL DEFAULT 'fixed'");
@@ -188,8 +194,16 @@ function applySchema(db) {
   ensureCol('jobs', 'render_top_n', 'INTEGER NOT NULL DEFAULT 6');
   ensureCol('jobs', 'min_score', 'INTEGER NOT NULL DEFAULT 55');
   ensureCol('jobs', 'hermes_reasoning', "TEXT NOT NULL DEFAULT 'medium'");
+  ensureCol('jobs', 'hermes_model', 'TEXT');
+  ensureCol('jobs', 'source_quality', "TEXT NOT NULL DEFAULT '1080'");
   ensureCol('jobs', 'subtitle_style', "TEXT NOT NULL DEFAULT 'karaoke'");
   ensureCol('jobs', 'show_hook_banner', 'INTEGER NOT NULL DEFAULT 1');
+  if (ensureCol('jobs', 'progress_pct', 'INTEGER NOT NULL DEFAULT 0')) {
+    db.exec(`UPDATE jobs SET progress_pct = 100 WHERE status = 'done';`);
+  }
+  if (ensureCol('pipeline_stages', 'progress', 'INTEGER NOT NULL DEFAULT 0')) {
+    db.exec(`UPDATE pipeline_stages SET progress = 100 WHERE status = 'done';`);
+  }
   ensureCol('clips', 'batch_index', 'INTEGER NOT NULL DEFAULT 1');
   ensureCol('clips', 'excerpt', "TEXT NOT NULL DEFAULT ''");
   db.exec(`

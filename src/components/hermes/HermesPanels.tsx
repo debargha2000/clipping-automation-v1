@@ -40,9 +40,21 @@ export function HermesRunsList({ runs }: { runs: HermesRun[] }) {
 
 export function HermesMemoryTable({ rows }: { rows: HermesRow[] }) {
   const sorted = [...rows].sort((a, b) => Math.abs(b.weight - 1) - Math.abs(a.weight - 1));
+  const trainedCount = rows.filter(r => r.sample_size > 0).length;
   return (
     <section>
-      <h2 className="serif text-3xl mb-1">Learned heuristics</h2>
+      <div className="flex flex-wrap items-center gap-3 mb-1">
+        <h2 className="serif text-3xl">Learned heuristics</h2>
+        <span className={`chip border ${
+          trainedCount > 0
+            ? 'bg-[#111a0f] border-[#1e3515] text-[var(--color-accent)]'
+            : 'bg-[#1d1706] border-[#3a2d0b] text-[var(--color-warn)]'
+        }`}>
+          {trainedCount > 0
+            ? `Trained on ${trainedCount}/${rows.length} tags`
+            : 'Untrained seed weights (0 samples) — approve/reject clips or log metrics'}
+        </span>
+      </div>
       <p className="text-xs text-[var(--color-ink-dim)] mono mb-5">Weight &gt; 1.0 boosts matching clips; &lt; 1.0 penalizes them. Updated from Approve, Reject, and Metrics submissions.</p>
 
       <div className="card overflow-hidden">

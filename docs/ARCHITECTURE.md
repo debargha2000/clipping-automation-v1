@@ -15,8 +15,9 @@ ClipSmith follows a layered, single-responsibility modular architecture built fo
 | `server/subtitles.js` | Synchronized `.ass` (karaoke/bold/clean) & `.srt` caption generation + FFmpeg filter-path escaping. |
 | `server/infra/` | Pure OS/filesystem infrastructure (`process.js`, `fs-cache.js`). |
 | `server/db.js` *(barrel)* | Backwards-compatible SQLite facade over `server/db/connection.js`, `constants.js`, `serializers.js`, and `repos/{jobs,clips,hermes}.js`. |
-| `server/hermes.js` *(barrel)* | Facade over `server/hermes/{memory,transcript,heuristics,probe,prompt,select}.js`. |
-| `server/pipeline.js` *(barrel)* | Facade over `server/pipeline/{queue,media,signals.js,stages.js}` (`signals/*`, `signals/` & `stages/*`). |
+| `server/hermes.js` *(barrel)* | Facade over `server/hermes/{capabilities,memory,transcript,word-snap,heuristics,probe,prompt,chapters,select}.js`. |
+| `server/pipeline.js` *(barrel)* | Facade over `server/pipeline/{queue,resources,framing,media,probe,progress,seek-guard,signals.js,stages.js}` (`signals/*` & `stages/*`). |
+| `scripts/` | Python workers for multi-threaded Faster-Whisper (`transcribe.py`) and PyAV/NumPy dynamic subject framing (`analyze_framing.py`). |
 | `server/http/` | HTTP constants, typed errors (`errors.js`), input validators (`validators.js`), origin/token security (`security.js`), streaming/static I/O (`io.js`), interactive render coordinator, and domain routers (`routes/{jobs*,clips,system}.js`). |
 
 ### Frontend (`src/`)

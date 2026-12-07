@@ -5,8 +5,11 @@ import {
   dedupeRankedWindows,
   fmtTime,
 } from './transcript.js';
+import { extractSortedWords, snapBoundsToWords } from './word-snap.js';
 
-function snapBoundariesToSegments(start, end, { dur, minLen, maxLen, segments }) {
+function snapBoundariesToSegments(start, end, { dur, minLen, maxLen, segments, words }) {
+  const wordSnapped = snapBoundsToWords({ start, end, dur, minLen, maxLen, segments, words });
+  if (wordSnapped) return wordSnapped;
   if (!segments || segments.length === 0) return { start, end };
   let nextStart = start;
   let nextEnd = end;
@@ -165,7 +168,7 @@ export function selectClipsHeuristicFallback({
     ...scoreClipWithMemory({ baseScore: w.base_score, tags: w.tags, hook: w.hook, memory }),
   }));
 
-  return dedupeRankedWindows(scored, { count, minGap, allowNearDuplicates, excludedIntervals });
+  return dedupeRankedWindows(scored, { count, minGap, allowNearDuplicates, excludedIntervals, durationSec: dur });
 }
 
 export function normalizeCandidates({
@@ -184,8 +187,9 @@ export function normalizeCandidates({
   const dur = Math.max(2, Number(durationSec) || 30);
   const count = Math.max(1, Math.min(200, Number(targetCount) || 3));
   const divisor = Math.max(2, Math.min(count, Math.floor(dur / 4) || 2));
-  const minLen = Math.min(dur, dur < 30 ? Math.max(2, Math.floor(dur / divisor)) : 10);
+  const minLen = Math.min(dur, dur < 30 ? Math.max(2, Math.floor((dur * 0.78) / divisor)) : 10);
   const maxLen = maxLenOverride ?? Math.min(58, dur);
+  const words = extractSortedWords(segments);
 
   const cleaned = [];
   for (const item of rawCandidates || []) {
@@ -197,7 +201,7 @@ export function normalizeCandidates({
     end = Math.min(dur, Math.max(start + minLen, end));
     if (end - start > maxLen) end = start + maxLen;
 
-    const snapped = snapBoundariesToSegments(start, end, { dur, minLen, maxLen, segments });
+    const snapped = snapBoundariesToSegments(start, end, { dur, minLen, maxLen, segments, words });
     start = snapped.start;
     end = snapped.end;
 
@@ -211,10 +215,12 @@ export function normalizeCandidates({
     const baseRationale = String(item.rationale || '').trim() || 'Selected by Hermes Agent from transcript & peak context.';
     const thumbnail_concept = String(item.thumbnail_concept || '').trim() || `9:16 frame with bold caption "${hook}"`;
 
-    // Align base score with multimodal peak evidence when available.
+    // Align base score with multimodal peak evidence while softening high-end saturation.
     const align = scoreWindowMultimodalAlignment(multimodalProfile, start, end);
     const rawBase = Number.isFinite(Number(item.base_score)) ? Number(item.base_score) : 64;
-    const adjustedBase = Math.max(20, Math.min(95, Math.round(rawBase + align.bonus)));
+    const rawCombined = rawBase + align.bonus;
+    const softCombined = rawCombined <= 78 ? rawCombined : 78 + (rawCombined - 78) * 0.56;
+    const adjustedBase = Math.max(20, Math.min(94, Math.round(softCombined)));
     const signalPrefix = align.reasons.length && !baseRationale.includes(align.reasons[0])
       ? `[${align.reasons.join(' · ')}] `
       : '';
@@ -238,7 +244,7 @@ export function normalizeCandidates({
   }
 
   const minGap = dur < 40 ? 1.2 : 6;
-  const distinct = dedupeRankedWindows(cleaned, { count, minGap, allowNearDuplicates, excludedIntervals });
+  const distinct = dedupeRankedWindows(cleaned, { count, minGap, allowNearDuplicates, excludedIntervals, durationSec: dur });
   const minScoreFloor = Number(minScore) || 0;
   return minScoreFloor > 0 ? distinct.filter(c => c.score >= minScoreFloor) : distinct;
 }

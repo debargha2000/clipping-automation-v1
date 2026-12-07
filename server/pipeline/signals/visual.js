@@ -37,8 +37,8 @@ export async function detectVisualActivity(videoPath, durationSec = 0, { onChild
   const { ffmpeg } = resolveBinaries();
   if (!ffmpeg || !videoPath) return [];
 
-  const args = ['-nostdin', '-hide_banner', '-v', 'error'];
-  if (Number(durationSec) > 900) {
+  const args = ['-nostdin', '-hide_banner', '-v', 'error', '-threads', '0'];
+  if (Number(durationSec) > 45) {
     args.push('-skip_frame', 'nokey');
   }
   args.push(

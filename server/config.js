@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_ROOT = path.resolve(__dirname, '..');
-const VALID_REASONINGS = new Set(['low', 'medium', 'high']);
+const VALID_REASONINGS = new Set(['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
+const VALID_RESOURCE_MODES = new Set(['auto', 'max', 'balanced', 'eco']);
 const DEFAULT_MAX_UPLOAD_BYTES = 4 * 1024 * 1024 * 1024;
 
 function readStr(env, key, fallback = '') {
@@ -44,6 +45,11 @@ function readReasoning(env, key, fallback = 'medium') {
   return VALID_REASONINGS.has(val) ? val : fallback;
 }
 
+function readEnum(env, key, validSet, fallback) {
+  const val = readStr(env, key, fallback).toLowerCase();
+  return validSet.has(val) ? val : fallback;
+}
+
 /**
  * Reads and validates runtime configuration from environment variables.
  * Evaluates dynamically against `env` so test suites can override process.env safely.
@@ -61,6 +67,7 @@ export function getConfig(env = process.env) {
     whisper: {
       model: readStr(env, 'WHISPER_MODEL', 'base'),
       beamSize: readInt(env, 'WHISPER_BEAM_SIZE', 1, { min: 1, max: 10 }),
+      workers: readInt(env, 'WHISPER_WORKERS', 0, { min: 0, max: 8 }),
       timeoutMs: readInt(env, 'WHISPER_TIMEOUT_MS', 0, { min: 0 }),
       idleTimeoutMs: readInt(env, 'WHISPER_IDLE_TIMEOUT_MS', 0, { min: 0 }),
     },
@@ -68,14 +75,22 @@ export function getConfig(env = process.env) {
       model: readOptionalStr(env, 'HERMES_MODEL'),
       provider: readOptionalStr(env, 'HERMES_PROVIDER'),
       reasoning: readReasoning(env, 'HERMES_REASONING', 'medium'),
+      mode: readStr(env, 'HERMES_MODE', 'cli').toLowerCase(),
       vision: readBool(env, 'HERMES_VISION', false),
       runBudget: readInt(env, 'HERMES_RUN_BUDGET', 0, { min: 0 }),
       timeoutMs: readInt(env, 'HERMES_TIMEOUT_MS', 0, { min: 0 }),
+      concurrency: readInt(env, 'HERMES_CONCURRENCY', 4, { min: 1, max: 12 }),
     },
     media: {
       ffmpegIdleTimeoutMs: readInt(env, 'FFMPEG_IDLE_TIMEOUT_MS', 0, { min: 0 }),
       ytdlpIdleTimeoutMs: readInt(env, 'YTDLP_IDLE_TIMEOUT_MS', 0, { min: 0 }),
       ytdlpMaxFilesizeMb: readInt(env, 'YTDLP_MAX_FILESIZE_MB', 0, { min: 0 }),
+      ytdlpMaxHeight: readInt(env, 'YTDLP_MAX_HEIGHT', 1080, { min: 360, max: 2160 }),
+      encoder: readStr(env, 'CLIPSMITH_ENCODER', 'auto').toLowerCase(),
+      resourceMode: readEnum(env, 'CLIPSMITH_RESOURCE_MODE', VALID_RESOURCE_MODES, 'auto'),
+      renderConcurrency: readInt(env, 'RENDER_CONCURRENCY', 0, { min: 0, max: 8 }),
+      framingConcurrency: readInt(env, 'FRAMING_CONCURRENCY', 0, { min: 0, max: 12 }),
+      jobConcurrency: readInt(env, 'JOB_CONCURRENCY', 0, { min: 0, max: 4 }),
     },
   };
 }

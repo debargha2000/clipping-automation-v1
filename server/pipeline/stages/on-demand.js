@@ -3,9 +3,11 @@ import path from 'node:path';
 import { appendClips, getJobBundle, nextBatchIndex, recordHermesRun } from '../../db/repositories.js';
 import { serializeFeedback } from '../../db/serializers.js';
 import { selectClipsWithHermes } from '../../hermes/cli.js';
+import { promoteRenderedFile, removeFileDeferred } from '../../infra/process.js';
 import { ensureDataDirs } from '../../paths.js';
 import { prepareClipSubtitles, renderSingleClip } from '../media.js';
-import { ACTIVE_CLIP_RENDERS, isJobActive, serializeRenderTask } from '../queue.js';
+import { ACTIVE_CLIP_RENDERS, isJobActive, runWithConcurrencyPool, serializeRenderTask } from '../queue.js';
+import { computeResourcePlan } from '../resources.js';
 import { resolveMultimodalSignalsForJob } from './signal-cache.js';
 
 export async function renderClipById(db, clipId) {
@@ -30,7 +32,9 @@ export async function renderClipById(db, clipId) {
   }
 
   const { jobsDir } = ensureDataDirs();
-  const outPath = path.join(jobsDir, bundle.job.id, 'clips', `${clipObj.id}.mp4`);
+  const clipsDir = path.join(jobsDir, bundle.job.id, 'clips');
+  const outPath = path.join(clipsDir, `${clipObj.id}.mp4`);
+  const tmpPath = path.join(clipsDir, `${clipObj.id}.${Date.now()}.tmp.mp4`);
   const prevStatus = clipObj.render_status;
   const prevPath = clipObj.render_path;
   const prevUrl = clipObj.render_url;
@@ -38,23 +42,35 @@ export async function renderClipById(db, clipId) {
   ACTIVE_CLIP_RENDERS.add(clipId);
   db.prepare(`UPDATE clips SET render_status = 'rendering', error_message = NULL WHERE id = ?`).run(clipId);
   try {
-    await serializeRenderTask(() => renderSingleClip({
+    await serializeRenderTask(livePlan => renderSingleClip({
       sourcePath: bundle.job.source_path,
       clip: clipObj,
-      outputPath: outPath,
+      outputPath: tmpPath,
       subtitlePath: clipObj.subtitle_path,
       videoWidth: bundle.job.video_width,
       videoHeight: bundle.job.video_height,
       reframeMode: bundle.job.reframe_mode || 'blur_fit',
+      renderThreads: livePlan?.ffmpegThreadsPerWorker || 0,
     }));
-    const publicUrl = `/media/jobs/${bundle.job.id}/clips/${clipObj.id}.mp4?v=${Date.now()}`;
+    const finalPath = await promoteRenderedFile(tmpPath, outPath, {
+      onPromoted: meta => {
+        if (meta.attemptsUsed > 1 || meta.strategy !== 'rename') {
+          console.info(`[on-demand] Promoted ${clipId} -> ${path.basename(meta.finalPath)} (${meta.strategy}, attempts=${meta.attemptsUsed}, locks=${meta.lockCodes.join(',')})`);
+        }
+      },
+    });
+    if (prevPath && path.resolve(prevPath) !== path.resolve(finalPath)) {
+      void removeFileDeferred(prevPath);
+    }
+    const publicUrl = `/media/jobs/${bundle.job.id}/clips/${path.basename(finalPath)}?v=${Date.now()}`;
     db.prepare(`UPDATE clips SET render_status = 'rendered', render_path = ?, render_url = ?, error_message = NULL WHERE id = ?`)
-      .run(outPath, publicUrl, clipId);
+      .run(finalPath, publicUrl, clipId);
     return getJobBundle(db, bundle.job.id).clips.find(c => c.id === clipId);
   } catch (err) {
-    const fallbackStatus = prevPath && fs.existsSync(prevPath) ? (prevStatus === 'rendered' ? 'rendered' : 'failed') : 'failed';
+    void removeFileDeferred(tmpPath);
+    const keepOld = prevPath && fs.existsSync(prevPath) && prevStatus === 'rendered';
     db.prepare(`UPDATE clips SET render_status = ?, render_path = ?, render_url = ?, error_message = ? WHERE id = ?`)
-      .run(fallbackStatus, prevPath, prevUrl, err.message, clipId);
+      .run(keepOld ? 'rendered' : 'failed', keepOld ? prevPath : null, keepOld ? prevUrl : null, err.message, clipId);
     throw err;
   } finally {
     ACTIVE_CLIP_RENDERS.delete(clipId);
@@ -62,16 +78,15 @@ export async function renderClipById(db, clipId) {
 }
 
 export async function renderClipsBatch(db, clipIds) {
-  const results = [];
-  for (const id of clipIds) {
+  const plan = await computeResourcePlan();
+  return runWithConcurrencyPool(clipIds, plan.renderWorkers, async id => {
     try {
       const updated = await renderClipById(db, id);
-      results.push({ id, ok: true, clip: updated });
+      return { id, ok: true, clip: updated };
     } catch (err) {
-      results.push({ id, ok: false, error: err.message });
+      return { id, ok: false, error: err.message };
     }
-  }
-  return results;
+  });
 }
 
 export async function generateMoreClipsBatch(db, jobId, { count = 8, mode = 'fixed', renderTopN = 0, minScore = null } = {}) {

@@ -8,6 +8,7 @@ import { createRenderCoordinator } from './http/render-coordinator.js';
 import { applySecurityAndCors } from './http/security.js';
 import { handleClipRoutes } from './http/routes/clips.js';
 import { handleJobRoutes } from './http/routes/jobs.js';
+import { handleStorageRoutes } from './http/routes/storage.js';
 import { handleSystemRoutes } from './http/routes/system.js';
 
 export function createApp({ dbPath = null, disableWorker = false, distDir = null } = {}) {
@@ -34,6 +35,7 @@ export function createApp({ dbPath = null, disableWorker = false, distDir = null
 
       if (await handleJobRoutes(ctx)) return;
       if (await handleClipRoutes(ctx)) return;
+      if (await handleStorageRoutes(ctx)) return;
       if (await handleSystemRoutes(ctx)) return;
 
       if (pathname.startsWith('/api/')) {
@@ -59,5 +61,6 @@ export function createApp({ dbPath = null, disableWorker = false, distDir = null
     }
   });
   server.coordinator = coordinator;
+  server.on('close', () => coordinator.dispose());
   return server;
 }

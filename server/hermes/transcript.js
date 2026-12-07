@@ -23,14 +23,28 @@ export function overlapsExcludedIntervals(cand, excludedIntervals = [], minGap =
 /**
  * Select distinct non-overlapping windows sorted best-first, optionally filling remaining slots.
  */
-export function dedupeRankedWindows(candidates, { count, minGap, allowNearDuplicates = false, excludedIntervals = [] }) {
+export function dedupeRankedWindows(candidates, { count, minGap, allowNearDuplicates = false, excludedIntervals = [], durationSec = 0 }) {
   const available = (candidates || []).filter(c => !overlapsExcludedIntervals(c, excludedIntervals, minGap));
   available.sort((a, b) => b.score - a.score);
 
   const picked = [];
+  if (durationSec > 1200 && count >= 12 && available.length > 0) {
+    const bucketCount = Math.min(12, Math.max(4, Math.round(durationSec / 1800)));
+    const bucketBest = new Map();
+    for (const cand of available) {
+      const mid = (Number(cand.start_sec || 0) + Number(cand.end_sec || 0)) * 0.5;
+      const b = Math.min(bucketCount - 1, Math.max(0, Math.floor((mid / durationSec) * bucketCount)));
+      if (!bucketBest.has(b) && !picked.some(p => windowsTooClose(p, cand, minGap))) {
+        bucketBest.set(b, cand);
+        picked.push(cand);
+        if (picked.length >= count) break;
+      }
+    }
+  }
+
   for (const cand of available) {
     if (picked.length >= count) break;
-    if (!picked.some(p => windowsTooClose(p, cand, minGap))) {
+    if (!picked.includes(cand) && !picked.some(p => windowsTooClose(p, cand, minGap))) {
       picked.push(cand);
     }
   }
@@ -40,7 +54,7 @@ export function dedupeRankedWindows(candidates, { count, minGap, allowNearDuplic
       if (!picked.includes(cand)) picked.push(cand);
     }
   }
-  return picked;
+  return picked.sort((a, b) => b.score - a.score);
 }
 
 export function buildExcerptForWindow(segments, startSec, endSec, maxChars = 420) {

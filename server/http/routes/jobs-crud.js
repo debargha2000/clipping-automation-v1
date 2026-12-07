@@ -38,6 +38,7 @@ export async function handleJobCrudRoutes({ req, res, reqUrl, pathname, db, dirs
     const body = pathname === '/api/jobs' ? await readJsonBody(req) : {};
     const jobId = requireUuid(jobMatch ? jobMatch[1] : body.id, 'A valid job id is required');
     coordinator.abortJobRenders(jobId);
+    await coordinator.waitForJobRenders(jobId);
     const cancelResult = cancelJob(db, jobId);
     if (cancelResult.where === 'active') {
       await Promise.race([cancelResult.done, new Promise(r => setTimeout(r, 5000))]);

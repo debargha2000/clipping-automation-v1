@@ -74,7 +74,10 @@ export function scoreClipWithMemory({ baseScore = 55, tags = [], hook = '', memo
   if (hookWords > 0 && hookWords <= 6) boost += 3;
   else if (hookWords > 10) boost -= 3;
 
-  const finalScore = Math.max(1, Math.min(99, Math.round(Number(baseScore) + boost)));
+  const rawFinal = Number(baseScore) + boost;
+  // Compress high scores above 84 asymptotically so learned positive boosts preserve top-end ranking granularity.
+  const shapedFinal = rawFinal <= 84 ? rawFinal : 84 + (rawFinal - 84) * 0.45;
+  const finalScore = Math.max(1, Math.min(99, Math.round(shapedFinal)));
   return {
     score: finalScore,
     base_score: Math.max(1, Math.min(99, Math.round(Number(baseScore)))),

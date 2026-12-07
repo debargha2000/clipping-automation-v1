@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, ArrowUpRight, CheckCircle2, Clock, Film, Loader2, Sparkles } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, CheckCircle2, Clock, Film, Loader2, Pause, Play, Sparkles } from 'lucide-react';
 import { usePolling } from '../hooks/usePolling';
 import { api, errMsg, HealthInfo, HermesData, HermesRow, Job } from '../lib/api';
 import { formatWeightDeltaPct, jobStatusChipClass } from '../lib/format';
+import { pauseJobRequest, resumeJobRequest } from '../lib/jobsApi';
 
 function Metric({ label, value }: { label: string; value: string | number }) {
   return (
@@ -18,6 +19,7 @@ export default function Dashboard() {
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [hermes, setHermes] = useState<HermesData | null>(null);
   const [health, setHealth] = useState<HealthInfo | null>(null);
+  const [busyJobId, setBusyJobId] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -45,7 +47,22 @@ export default function Dashboard() {
   }, [load]);
 
   const hasActive = (jobs || []).some(j => j.status === 'queued' || j.status === 'processing');
-  usePolling(load, hasActive, 2500);
+  usePolling(load, hasActive, 1500);
+
+  async function togglePauseResume(job: Job) {
+    setBusyJobId(job.id);
+    setErr(null);
+    try {
+      if (job.status === 'paused') await resumeJobRequest(job.id);
+      else await pauseJobRequest(job.id);
+      await load();
+      setTimeout(() => { void load(); }, 350);
+    } catch (e: unknown) {
+      setErr(errMsg(e));
+    } finally {
+      setBusyJobId(null);
+    }
+  }
 
   return (
     <div className="space-y-10">
@@ -123,39 +140,75 @@ export default function Dashboard() {
           </div>
         ) : (
           <div className="card divide-y divide-[var(--color-line)] overflow-hidden">
-            {jobs.map(j => (
-              <Link to={`/jobs/${j.id}`} key={j.id} className="flex items-center gap-4 p-4 hover:bg-[#0e1017] transition-colors">
-                <div className="w-10 h-10 rounded-lg bg-[#141821] border border-[var(--color-line)] flex items-center justify-center">
-                  <Film size={16} className="text-[var(--color-ink-dim)]" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <div className="text-[var(--color-ink)] truncate">{j.title}</div>
-                    <span className={jobStatusChipClass(j.status)}>
-                      {j.status === 'processing' && <Loader2 size={10} className="animate-spin" />}
-                      {j.status === 'queued' && <Clock size={10} />}
-                      {j.status === 'failed' && <AlertTriangle size={10} />}
-                      {j.status === 'done' && <CheckCircle2 size={10} />}
-                      {j.status} · {j.current_stage}
-                    </span>
+            {jobs.map(j => {
+              const canPause = j.status === 'queued' || j.status === 'processing';
+              const canResume = j.status === 'paused';
+              const toggling = busyJobId === j.id;
+              return (
+                <div key={j.id} className="flex items-center gap-4 p-4 hover:bg-[#0e1017] transition-colors">
+                  <Link to={`/jobs/${j.id}`} className="flex items-center gap-4 flex-1 min-w-0">
+                    <div className="w-10 h-10 rounded-lg bg-[#141821] border border-[var(--color-line)] flex items-center justify-center shrink-0">
+                      <Film size={16} className="text-[var(--color-ink-dim)]" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <div className="text-[var(--color-ink)] truncate">{j.title}</div>
+                        <span className={jobStatusChipClass(j.status)}>
+                          {j.status === 'processing' && <Loader2 size={10} className="animate-spin" />}
+                          {j.status === 'queued' && <Clock size={10} />}
+                          {j.status === 'paused' && <Pause size={10} />}
+                          {j.status === 'failed' && <AlertTriangle size={10} />}
+                          {j.status === 'done' && <CheckCircle2 size={10} />}
+                          {j.status} · {j.current_stage}{(j.status === 'processing' || j.status === 'paused') ? ` (${j.progress_pct ?? 0}%)` : ''}
+                        </span>
+                      </div>
+                      <div className="mono text-xs text-[var(--color-ink-mute)] truncate mt-0.5">{j.stream_url}</div>
+                      {(j.status === 'processing' || j.status === 'paused') && (
+                        <div className="mt-1.5 h-1 w-full rounded-full bg-[#141821] overflow-hidden">
+                          <div
+                            className={`h-full transition-all duration-300 ${j.status === 'paused' ? 'bg-[#60a5fa]' : 'bg-[var(--color-warn)]'}`}
+                            style={{ width: `${j.progress_pct ?? 0}%` }}
+                          />
+                        </div>
+                      )}
+                    </div>
+                    <div className="text-right hidden sm:block">
+                      <div className="mono text-sm text-[var(--color-ink)]">
+                        {j.discovery_mode === 'all_best' ? j.clips_generated : `${j.clips_generated}/${j.target_count}`}
+                      </div>
+                      <div className="mono text-[10px] text-[var(--color-ink-mute)] uppercase tracking-wider">
+                        {j.discovery_mode === 'all_best' ? 'all best' : 'clips'}
+                      </div>
+                    </div>
+                    <div className="text-right hidden md:block">
+                      <div className="mono text-xs text-[var(--color-ink-dim)]">{new Date(j.created_at).toLocaleString()}</div>
+                      <div className="mono text-[10px] text-[var(--color-ink-mute)] uppercase tracking-wider">{j.preset} · {j.reframe_mode}</div>
+                    </div>
+                  </Link>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {(canPause || canResume) && (
+                      <button
+                        type="button"
+                        disabled={toggling}
+                        onClick={() => void togglePauseResume(j)}
+                        title={canPause ? 'Pause job & save progress' : 'Resume paused job'}
+                        aria-label={canPause ? `Pause ${j.title}` : `Resume ${j.title}`}
+                        className={`btn text-xs py-1.5 px-2.5 ${canResume ? 'btn-primary' : 'btn-ghost'}`}
+                      >
+                        {toggling
+                          ? <Loader2 size={13} className="animate-spin" />
+                          : canPause
+                            ? <><Pause size={13} /> Pause</>
+                            : <><Play size={13} /> Play</>}
+                      </button>
+                    )}
+                    <Link to={`/jobs/${j.id}`} className="p-1 text-[var(--color-ink-mute)] hover:text-[var(--color-ink)]" aria-label={`Open ${j.title}`}>
+                      <ArrowUpRight size={16} />
+                    </Link>
                   </div>
-                  <div className="mono text-xs text-[var(--color-ink-mute)] truncate mt-0.5">{j.stream_url}</div>
                 </div>
-                <div className="text-right hidden sm:block">
-                  <div className="mono text-sm text-[var(--color-ink)]">
-                    {j.discovery_mode === 'all_best' ? j.clips_generated : `${j.clips_generated}/${j.target_count}`}
-                  </div>
-                  <div className="mono text-[10px] text-[var(--color-ink-mute)] uppercase tracking-wider">
-                    {j.discovery_mode === 'all_best' ? 'all best' : 'clips'}
-                  </div>
-                </div>
-                <div className="text-right hidden md:block">
-                  <div className="mono text-xs text-[var(--color-ink-dim)]">{new Date(j.created_at).toLocaleString()}</div>
-                  <div className="mono text-[10px] text-[var(--color-ink-mute)] uppercase tracking-wider">{j.preset} · {j.reframe_mode}</div>
-                </div>
-                <ArrowUpRight size={16} className="text-[var(--color-ink-mute)]" />
-              </Link>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>

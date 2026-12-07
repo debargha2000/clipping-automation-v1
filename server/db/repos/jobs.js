@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import { VALID_REASONING_SET } from '../../hermes/capabilities.js';
 import { withTransaction } from '../connection.js';
 import { PIPELINE_STAGE_DEFS } from '../constants.js';
 import { serializeClip, serializeJob, serializeStage, serializeTranscriptSegment } from '../serializers.js';
@@ -7,12 +8,13 @@ import { serializeClip, serializeJob, serializeStage, serializeTranscriptSegment
 const JOB_PATCHABLE_COLUMNS = new Set([
   'source_type', 'stream_url', 'source_path', 'source_key', 'title', 'preset', 'reframe_mode',
   'discovery_mode', 'render_policy', 'render_top_n', 'min_score',
-  'hermes_reasoning', 'subtitle_style', 'show_hook_banner',
+  'hermes_reasoning', 'hermes_model', 'source_quality', 'subtitle_style', 'show_hook_banner',
   'target_count', 'status', 'current_stage', 'error_message', 'duration_sec',
-  'video_width', 'video_height', 'clips_generated',
+  'video_width', 'video_height', 'clips_generated', 'progress_pct',
 ]);
 
-const STAGE_PATCHABLE_COLUMNS = new Set(['status', 'error', 'note', 'started_at', 'finished_at']);
+const STAGE_PATCHABLE_COLUMNS = new Set(['status', 'progress', 'error', 'note', 'started_at', 'finished_at']);
+const STAGE_WEIGHTS = { ingest: 15, transcribe: 25, score: 25, cut: 5, edit: 5, render: 20, package: 5 };
 
 export function createJobRecord(db, {
   source_type,
@@ -27,6 +29,8 @@ export function createJobRecord(db, {
   render_top_n = 6,
   min_score = 55,
   hermes_reasoning = 'medium',
+  hermes_model = null,
+  source_quality = '1080',
   subtitle_style = 'karaoke',
   show_hook_banner = true,
   target_count,
@@ -37,7 +41,10 @@ export function createJobRecord(db, {
   const policy = ['top_n', 'on_demand', 'all'].includes(render_policy) ? render_policy : 'top_n';
   const topN = Math.max(0, Math.min(50, parseInt(render_top_n ?? 6, 10) || 0));
   const minScore = Math.max(1, Math.min(95, parseInt(min_score ?? 55, 10) || 55));
-  const reasoning = ['low', 'medium', 'high'].includes(hermes_reasoning) ? hermes_reasoning : 'medium';
+  const rawReasoning = String(hermes_reasoning || 'medium').trim().toLowerCase();
+  const reasoning = VALID_REASONING_SET.has(rawReasoning) ? rawReasoning : 'medium';
+  const modelClean = hermes_model ? String(hermes_model).trim().slice(0, 120) : null;
+  const qualityClean = ['360', '480', '720', '1080'].includes(source_quality) ? source_quality : '1080';
   const subStyle = ['karaoke', 'bold', 'clean'].includes(subtitle_style) ? subtitle_style : 'karaoke';
   const hookFlag = show_hook_banner === false ? 0 : 1;
   const count = Math.max(1, Math.min(200, parseInt(target_count || 6, 10)));
@@ -46,9 +53,9 @@ export function createJobRecord(db, {
     INSERT INTO jobs (
       id, source_type, stream_url, source_path, source_key, title, preset, reframe_mode,
       discovery_mode, render_policy, render_top_n, min_score,
-      hermes_reasoning, subtitle_style, show_hook_banner,
+      hermes_reasoning, hermes_model, source_quality, subtitle_style, show_hook_banner,
       target_count, status, current_stage, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 'ingest', ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 'ingest', ?, ?)
   `).run(
     id,
     source_type || 'url',
@@ -63,6 +70,8 @@ export function createJobRecord(db, {
     topN,
     minScore,
     reasoning,
+    modelClean,
+    qualityClean,
     subStyle,
     hookFlag,
     count,
@@ -96,9 +105,15 @@ export function listJobs(db) {
 }
 
 export function updateStage(db, jobId, key, patch) {
+  const normalized = { ...patch };
+  if (normalized.status === 'done' && normalized.progress == null) normalized.progress = 100;
+  if (normalized.status === 'queued' && normalized.progress == null) normalized.progress = 0;
+  if (normalized.progress != null) {
+    normalized.progress = Math.max(0, Math.min(100, Math.round(Number(normalized.progress) || 0)));
+  }
   const fields = [];
   const vals = [];
-  for (const [k, v] of Object.entries(patch)) {
+  for (const [k, v] of Object.entries(normalized)) {
     if (!STAGE_PATCHABLE_COLUMNS.has(k)) throw new Error(`updateStage: column not allowed: ${k}`);
     fields.push(`${k} = ?`);
     vals.push(v);
@@ -106,6 +121,20 @@ export function updateStage(db, jobId, key, patch) {
   if (fields.length === 0) return;
   vals.push(jobId, key);
   db.prepare(`UPDATE pipeline_stages SET ${fields.join(', ')} WHERE job_id = ? AND key = ?`).run(...vals);
+
+  const stageRows = db.prepare('SELECT key, status, progress FROM pipeline_stages WHERE job_id = ?').all(jobId);
+  if (stageRows.length > 0) {
+    let weighted = 0;
+    let totalW = 0;
+    for (const r of stageRows) {
+      const w = STAGE_WEIGHTS[r.key] ?? 10;
+      const pct = r.status === 'done' ? 100 : Math.max(0, Math.min(100, Number(r.progress || 0)));
+      weighted += w * pct;
+      totalW += w;
+    }
+    const overallPct = totalW > 0 ? Math.round(weighted / totalW) : 0;
+    db.prepare('UPDATE jobs SET progress_pct = ? WHERE id = ?').run(overallPct, jobId);
+  }
 }
 
 export function updateJob(db, jobId, patch) {

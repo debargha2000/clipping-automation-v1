@@ -1,12 +1,14 @@
+import type { HermesModelCap, HermesReasoningLevel } from '../../../types/domain';
 import { Field } from '../../ui/Field';
 import {
   DISCOVERY_OPTIONS,
   type OptionChoice,
   PRESET_OPTIONS,
-  REASONING_OPTIONS,
   REFRAME_OPTIONS,
   RENDER_POLICY_OPTIONS,
+  SOURCE_QUALITY_OPTIONS,
   SUBTITLE_OPTIONS,
+  buildReasoningOptions,
 } from './jobFormOptions';
 
 function OptionGrid<T extends string>({
@@ -50,6 +52,9 @@ function OptionGrid<T extends string>({
 }
 
 export function JobOptionsForm({
+  sourceType,
+  sourceQuality,
+  onSourceQualityChange,
   preset,
   onPresetChange,
   reframeMode,
@@ -58,6 +63,12 @@ export function JobOptionsForm({
   onSubtitleStyleChange,
   showHookBanner,
   onShowHookBannerChange,
+  hermesModel,
+  onHermesModelChange,
+  activeHermesModel,
+  availableModels,
+  supportedReasonings,
+  reasoningMandatory,
   hermesReasoning,
   onHermesReasoningChange,
   discoveryMode,
@@ -71,16 +82,25 @@ export function JobOptionsForm({
   renderTopN,
   onRenderTopNChange,
 }: {
+  sourceType: 'url' | 'file';
+  sourceQuality: '360' | '480' | '720' | '1080';
+  onSourceQualityChange: (v: '360' | '480' | '720' | '1080') => void;
   preset: string;
   onPresetChange: (v: string) => void;
-  reframeMode: 'blur_fit' | 'center_crop' | 'split_screen';
-  onReframeModeChange: (v: 'blur_fit' | 'center_crop' | 'split_screen') => void;
+  reframeMode: 'dynamic_crop' | 'blur_fit' | 'center_crop' | 'split_screen';
+  onReframeModeChange: (v: 'dynamic_crop' | 'blur_fit' | 'center_crop' | 'split_screen') => void;
   subtitleStyle: 'karaoke' | 'bold' | 'clean';
   onSubtitleStyleChange: (v: 'karaoke' | 'bold' | 'clean') => void;
   showHookBanner: boolean;
   onShowHookBannerChange: (v: boolean) => void;
-  hermesReasoning: 'low' | 'medium' | 'high';
-  onHermesReasoningChange: (v: 'low' | 'medium' | 'high') => void;
+  hermesModel: string;
+  onHermesModelChange: (v: string) => void;
+  activeHermesModel: string | null;
+  availableModels: HermesModelCap[];
+  supportedReasonings: HermesReasoningLevel[];
+  reasoningMandatory: boolean;
+  hermesReasoning: HermesReasoningLevel;
+  onHermesReasoningChange: (v: HermesReasoningLevel) => void;
   discoveryMode: 'all_best' | 'fixed';
   onDiscoveryModeChange: (v: 'all_best' | 'fixed') => void;
   minScore: number;
@@ -92,14 +112,27 @@ export function JobOptionsForm({
   renderTopN: number;
   onRenderTopNChange: (v: number) => void;
 }) {
+  const reasoningOpts = buildReasoningOptions(supportedReasonings, reasoningMandatory);
+  const reasoningCols = reasoningOpts.length <= 2
+    ? 'sm:grid-cols-2'
+    : reasoningOpts.length === 4
+      ? 'sm:grid-cols-4'
+      : 'sm:grid-cols-3';
+
   return (
     <>
+      {sourceType === 'url' && (
+        <Field label="VOD download quality" hint="Speed vs resolution (all support 9:16 1080×1920)">
+          <OptionGrid options={SOURCE_QUALITY_OPTIONS} value={sourceQuality} onChange={onSourceQualityChange} cols="sm:grid-cols-2" />
+        </Field>
+      )}
+
       <Field label="Content preset">
         <OptionGrid options={PRESET_OPTIONS} value={preset} onChange={onPresetChange} cols="sm:grid-cols-2" selectedTag="selected" />
       </Field>
 
       <Field label="Vertical 9:16 reframing">
-        <OptionGrid options={REFRAME_OPTIONS} value={reframeMode} onChange={onReframeModeChange} />
+        <OptionGrid options={REFRAME_OPTIONS} value={reframeMode} onChange={onReframeModeChange} cols="sm:grid-cols-2" />
       </Field>
 
       <Field label="Captions & hook overlay" hint="ASS styling burned into MP4">
@@ -119,8 +152,42 @@ export function JobOptionsForm({
         </div>
       </Field>
 
-      <Field label="Hermes selection depth" hint="Peak precision vs speed">
-        <OptionGrid options={REASONING_OPTIONS} value={hermesReasoning} onChange={onHermesReasoningChange} />
+      {availableModels.length > 0 && (
+        <Field label="Hermes selection model" hint="Dynamically updates supported reasoning levels below">
+          <select
+            className="inp"
+            aria-label="Hermes selection model"
+            value={hermesModel}
+            onChange={e => onHermesModelChange(e.target.value)}
+          >
+            <option value="">
+              {activeHermesModel ? `CLI default (${activeHermesModel})` : 'CLI default model'}
+            </option>
+            {availableModels.map(m => {
+              const badge = m.tier === 'default'
+                ? 'active default'
+                : m.tier === 'free'
+                  ? 'free'
+                  : m.tier === 'provider' && m.provider
+                    ? m.provider
+                    : m.tier === 'paid'
+                      ? 'paid · credits'
+                      : '';
+              return (
+                <option key={m.id} value={m.id}>
+                  {m.id}{badge ? ` [${badge}]` : ''} ({m.supportedEfforts.join(' · ')})
+                </option>
+              );
+            })}
+          </select>
+        </Field>
+      )}
+
+      <Field
+        label="Hermes selection depth"
+        hint={`Supported by ${hermesModel || activeHermesModel || 'model'}: ${reasoningOpts.map(o => o.key).join(', ')}`}
+      >
+        <OptionGrid options={reasoningOpts} value={hermesReasoning} onChange={onHermesReasoningChange} cols={reasoningCols} />
       </Field>
 
       <Field label="Discovery scope" hint="Unbounded or fixed batch">

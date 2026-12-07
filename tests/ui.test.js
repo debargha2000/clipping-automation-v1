@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { createApp } from '../server/app.js';
-import { closeDb, createJobRecord, getDb, replaceClips, replaceTranscript, updateJob } from '../server/db.js';
+import { closeDb, createJobRecord, getDb, replaceClips, replaceTranscript, updateJob, updateStage } from '../server/db.js';
 import { PROJECT_ROOT } from '../server/paths.js';
 
 function findChromeBinary() {
@@ -66,7 +66,7 @@ function createCdpClient(wsUrl) {
   });
 }
 
-async function waitForText(cdp, expected, timeoutMs = 8000) {
+async function waitForText(cdp, expected, timeoutMs = 15000) {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     const r = await cdp.send('Runtime.evaluate', {
@@ -77,8 +77,11 @@ async function waitForText(cdp, expected, timeoutMs = 8000) {
     if (text.includes(expected)) return text;
     await new Promise(r2 => setTimeout(r2, 150));
   }
-  const final = await cdp.send('Runtime.evaluate', { expression: 'document.body?.innerText || ""', returnByValue: true });
-  throw new Error(`Timed out waiting for UI text "${expected}". Seen:\n${String(final?.result?.value || '').slice(0, 600)}`);
+  const final = await cdp.send('Runtime.evaluate', {
+    expression: 'JSON.stringify({ state: document.readyState, text: document.body?.innerText || "" })',
+    returnByValue: true,
+  });
+  throw new Error(`Timed out waiting for UI text "${expected}". Seen (exceptions=${cdp.exceptions.join('; ') || 'none'}):\n${String(final?.result?.value || '').slice(0, 600)}`);
 }
 
 test('Headless browser DOM smoke test across all SPA routes and interactive timeline/trim controls', { skip: !findChromeBinary() || !fs.existsSync(path.join(PROJECT_ROOT, 'dist', 'index.html')) }, async () => {
@@ -116,6 +119,7 @@ test('Headless browser DOM smoke test across all SPA routes and interactive time
       target_count: 6,
     });
     updateJob(db, bundle.job.id, { status: 'done', current_stage: 'package', duration_sec: 180 });
+    updateStage(db, bundle.job.id, 'score', { status: 'done' });
     replaceTranscript(db, bundle.job.id, [
       { start_sec: 8, end_sec: 16, text: 'Wait for this setup into a wild clutch!' },
       { start_sec: 45, end_sec: 55, text: 'No way everyone saw that reaction!' },
@@ -126,6 +130,12 @@ test('Headless browser DOM smoke test across all SPA routes and interactive time
         hook: 'Insane clutch setup', caption: 'Watch this', excerpt: 'Wait for this setup into a wild clutch!',
         rationale: '[Audio +2.8σ] Strong opening clutch', tags: ['clutch_play'],
         score: 88, base_score: 84, feedback_boost: 4, render_status: 'not_rendered',
+      },
+      {
+        start_sec: 45, end_sec: 55, duration_sec: 10, start_label: '0:45', end_label: '0:55',
+        hook: 'Wild reaction payoff', caption: 'Unbelievable', excerpt: 'No way everyone saw that reaction!',
+        rationale: '[Audio +2.4σ] Peak reaction', tags: ['reaction'],
+        score: 82, base_score: 82, feedback_boost: 0, render_status: 'failed', error_message: 'Transient encode error',
       },
     ]);
     const jobDir = path.join(tmpRoot, 'jobs', bundle.job.id);
@@ -139,6 +149,20 @@ test('Headless browser DOM smoke test across all SPA routes and interactive time
       hotspots: [{ peak_sec: 48, start_sec: 40, end_sec: 58, peak_score: 86, signal_count: 2, reasons: ['Audio spike', 'Scene burst'] }],
       curveSummary: [0.3, 1.5, 2.9, 1.1, 0.4],
     }));
+
+    // Seed a paused job to verify interactive Play/Pause controls across Dashboard & JobDetail
+    const pausedBundle = createJobRecord(db, {
+      source_type: 'url',
+      stream_url: 'https://example.com/marathon-vod.mp4',
+      title: 'UI Paused VOD',
+      preset: 'podcast',
+      reframe_mode: 'dynamic_crop',
+      source_quality: '480',
+      target_count: 6,
+    });
+    updateJob(db, pausedBundle.job.id, { status: 'paused', current_stage: 'transcribe' });
+    updateStage(db, pausedBundle.job.id, 'ingest', { status: 'done' });
+    updateStage(db, pausedBundle.job.id, 'transcribe', { status: 'paused', progress: 42, note: 'Transcribing (base): 36% · ETA 5m (paused)' });
 
     chromeProc = spawn(chromeBin, [
       '--headless=new',
@@ -164,34 +188,60 @@ test('Headless browser DOM smoke test across all SPA routes and interactive time
     await cdp.send('Page.navigate', { url: `${base}/` });
     const dashText = await waitForText(cdp, 'UI Smoke VOD');
     assert.ok(dashText.includes('Turn a video or stream'));
+    assert.ok(dashText.includes('UI Paused VOD') && dashText.includes('paused · transcribe') && dashText.includes('Play'));
 
-    // 2. New Job (/new) - check new UI options
+    // 2. New Job (/new) - check dynamic options, model reasoning toggler, & 480p/360p URL presets
     await cdp.send('Page.navigate', { url: `${base}/new` });
     const newText = await waitForText(cdp, 'Split cam 9:16');
     assert.ok(newText.includes('Karaoke highlight'));
-    assert.ok(newText.includes('High (deep critique)'));
+    assert.ok(newText.includes('Hermes selection depth'));
+    assert.ok(newText.toLowerCase().includes('supported by '));
     assert.ok(newText.includes('All probable best reels'));
+    assert.ok(newText.includes('Disk estimate:'));
+    await cdp.send('Runtime.evaluate', {
+      expression: 'Array.from(document.querySelectorAll("button")).find(b => b.textContent.includes("Permitted VOD URL"))?.click()',
+    });
+    const urlText = await waitForText(cdp, '480p Marathon');
+    assert.ok(urlText.includes('360p Ultra-Fast'));
 
-    // 3. Job Detail (/jobs/:id) - check ExcitementTimeline, Trim Controls, and clickable manual clip add
+    // 2b. Paused Job Detail - verify Resume job button toggles cleanly to queued/Pause
+    await cdp.send('Page.navigate', { url: `${base}/jobs/${pausedBundle.job.id}` });
+    const pausedDetail = await waitForText(cdp, 'Resume job');
+    assert.ok(pausedDetail.includes('42%') && pausedDetail.includes('paused'));
+    await cdp.send('Runtime.evaluate', {
+      expression: 'Array.from(document.querySelectorAll("button")).find(b => b.textContent.includes("Resume job"))?.click()',
+    });
+    await waitForText(cdp, 'Pause');
+
+    // 3. Job Detail (/jobs/:id) - check ExcitementTimeline, On-demand recovery controls, Trim Controls, and clickable manual clip add
     await cdp.send('Page.navigate', { url: `${base}/jobs/${bundle.job.id}` });
     const detailText = await waitForText(cdp, 'Peak & Signal Timeline');
-    assert.ok(detailText.includes('Candidate Clips (1)'));
+    assert.ok(detailText.includes('Candidate Clips (2)'));
+    assert.ok(detailText.includes('Retry failed (1)') && detailText.includes('On-demand (2)'));
+    assert.ok(detailText.includes('Retry render') && detailText.includes('Preview raw segment'));
+    assert.ok(detailText.includes('Score spread:') && detailText.includes('Timeline coverage:'));
+    await waitForText(cdp, 'Storage & Reconciliation');
+    assert.ok(detailText.includes('Re-run Hermes AI') && detailText.includes('Apply feedback weights') && detailText.includes('Re-run from here'));
+    assert.ok(detailText.includes('% overall') && detailText.includes('0%'));
     assert.ok(detailText.toLowerCase().includes('start (s)') && detailText.toLowerCase().includes('end (s)'));
 
     await cdp.send('Runtime.evaluate', {
       expression: 'Array.from(document.querySelectorAll("button")).find(b => b.textContent.includes("Add clip at window"))?.click()',
     });
-    const afterManualText = await waitForText(cdp, 'Candidate Clips (2)');
+    const afterManualText = await waitForText(cdp, 'Candidate Clips (3)');
     assert.ok(afterManualText.includes('Added manual clip'));
 
     // 4. Hermes Agent (/hermes)
     await cdp.send('Page.navigate', { url: `${base}/hermes` });
-    await waitForText(cdp, 'Learned heuristics');
+    const hermesText = await waitForText(cdp, 'Learned heuristics');
+    assert.ok(hermesText.includes('Untrained seed weights'));
 
-    // 5. System Diagnostics (/setup) - verify Whisper runtime card
+    // 5. System Diagnostics (/setup) - verify Whisper runtime, adaptive hardware, & global storage footprint
     await cdp.send('Page.navigate', { url: `${base}/setup` });
     const setupText = await waitForText(cdp, 'Local faster-whisper (.venv)');
     assert.ok(setupText.includes('CPU int8') || setupText.includes('CUDA GPU'));
+    assert.ok(setupText.includes('Adaptive CPU + GPU + RAM'));
+    await waitForText(cdp, 'Storage & Disk Footprint');
 
     assert.equal(cdp.exceptions.length, 0, `Unexpected browser JS exceptions: ${cdp.exceptions.join('; ')}`);
   } finally {

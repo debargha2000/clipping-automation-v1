@@ -44,6 +44,10 @@ export function safeSlug(text, fallback = 'clip') {
 
 export function pipeFileWithErrors(res, filePath, opts = {}) {
   const stream = fs.createReadStream(filePath, opts);
+  const cleanup = () => {
+    if (!stream.destroyed) stream.destroy();
+  };
+  res.once('close', cleanup);
   stream.on('error', err => {
     console.error('stream error', err);
     if (!res.headersSent) sendJson(res, 404, { error: 'Media file not found' });

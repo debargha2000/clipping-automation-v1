@@ -3,7 +3,7 @@
 Turn a local recording or a finished VOD URL into a batch of vertical
 (1080x1920) Shorts clips — locally, with no paid transcription APIs.
 
-Pipeline: **ingest** (local file upload or `yt-dlp` VOD download + YouTube `heatmap`/chapters, with local source/transcript cache reuse) → **transcribe & signal profiling** (FFmpeg 16 kHz WAV + local faster-whisper word timestamps + NumPy 1 Hz acoustic dynamics + FFmpeg `scdet` visual scene/motion analysis) → **score** (chaptered peak-anchored selection via Hermes CLI `medium` reasoning default with multimodal hotspots & learned heuristic weights, dropping filler in `all_best` mode) → **cut/edit** (setup→climax→payoff snapping, karaoke/bold/clean ASS+SRT captions, manual timeline trimming) → **render** (Top-N upfront + on-demand 9:16 `blur_fit` / `center_crop` / `split_screen` H.264 MP4) → **package** (inline/source segment previews, per-clip MP4/SRT downloads, batch ZIP with manifest).
+Pipeline: **ingest** (local file upload or strict continuous non-HLS `yt-dlp` VOD download + YouTube `heatmap`/chapters, with continuity guard + local source/transcript cache reuse) → **transcribe & signal profiling** (FFmpeg 16 kHz WAV + multi-threaded faster-whisper word timestamps + NumPy 1 Hz acoustic dynamics + parallel FFmpeg `scdet` visual scene/motion analysis) → **score** (bounded-parallel chaptered peak-anchored selection via Hermes CLI `medium` reasoning default with multimodal hotspots & learned heuristic weights, skipping filler chapters in `all_best` mode) → **cut/edit** (setup→climax→payoff + word/sentence breath snapping, karaoke/bold/clean ASS+SRT captions, manual timeline trimming) → **render** (time-stratified Top-N upfront + on-demand 9:16 `dynamic_crop` / `blur_fit` / `center_crop` / `split_screen` H.264 MP4 with auto `h264_nvenc` GPU acceleration & A/V sync verification) → **package** (inline/source segment previews, per-clip MP4/SRT downloads, batch ZIP with manifest).
 
 Approving/rejecting clips and submitting post-publish metrics trains the
 heuristic memory weights in SQLite; re-scoring re-ranks clips with the
@@ -37,10 +37,7 @@ npm run build
 npm start              # serves dist/ + API from server/index.js
 ```
 
-State lives in `data/` (`clipsmith.db`, `jobs/<id>/…`, `uploads/`) and is
-git-ignored. Jobs interrupted by a restart are marked failed with a Retry
-action; never-started queued jobs resume automatically. Running jobs can
-be cancelled from the job page. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
+State lives in `data/` (`clipsmith.db`, `jobs/<id>/…`, `uploads/`). Running or paused jobs support **Play / Pause** directly from the Dashboard and Job page — pausing or shutting down your PC saves progress across restarts (`.part` downloads via `yt-dlp --continue`, audio extraction, `faster-whisper` partial shards, Hermes chapter checkpoints, and already-rendered clip MP4s) until you click **Play / Resume**. Never-started queued jobs resume automatically. Running or paused jobs can also be cancelled from the job page. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 for the modular server/frontend/test structure and enterprise coding standards.
 
 ## Tests
@@ -65,7 +62,10 @@ See `.env.example` for every knob. Highlights:
 | `CLIPSMITH_MAX_UPLOAD_BYTES` | 4 GiB | Upload size cap |
 | `CLIPSMITH_DATA_DIR` | `./data` | DB + media storage |
 | `WHISPER_MODEL` / `WHISPER_BEAM_SIZE` | `base` / `1` | faster-whisper settings |
-| `HERMES_MODEL` / `HERMES_PROVIDER` / `HERMES_REASONING` | CLI defaults / `medium` | Hermes selection call (`low`, `medium`, `high` 2-pass critique) |
+| `HERMES_MODEL` / `HERMES_PROVIDER` / `HERMES_REASONING` | CLI defaults / `medium` | Hermes model, provider & dynamically matched reasoning level (`none`..`ultra`) |
+| `HERMES_MODE` / `HERMES_CONCURRENCY` | `cli` / `4` | Selection mode (`cli` or `fast` local multimodal) & concurrent chapter workers (`1`–`12`) |
+| `CLIPSMITH_ENCODER` / `CLIPSMITH_RESOURCE_MODE` | `auto` / `auto` | Auto `h264_nvenc`/`amf`/`libx264` & live CPU+GPU+RAM concurrency scaling (`auto`/`max`/`balanced`/`eco`) |
+| `YTDLP_MAX_HEIGHT` / `npm run setup:cuda` | `1080` / opt-in | Max VOD download height (`360`/`480`/`720`/`1080`) and optional RTX CUDA wheels for faster `faster-whisper` |
 | `HERMES_VISION` | `0` | Set `1` to attach 3×2 keyframe contact sheets via `--image` |
 | `*_IDLE_TIMEOUT_MS` / `HERMES_TIMEOUT_MS` | `0` (disabled) | Optional subprocess idle/total timeouts (unset/0 = no timeouts) |
 | `YTDLP_MAX_FILESIZE_MB` | unset | Optional download cap (a free-disk precheck always runs) |

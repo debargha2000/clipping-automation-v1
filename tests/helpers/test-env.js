@@ -27,6 +27,8 @@ export async function withIsolatedApp(prefix, fn, { disableWorker = true, disabl
   try {
     await fn({ tmpRoot, dbPath, distDir, server, port, base, db });
   } finally {
+    app.coordinator?.dispose?.();
+    await app.coordinator?.waitForIdle?.(3000);
     server.closeAllConnections?.();
     await new Promise(resolve => server.close(resolve));
     closeDb();

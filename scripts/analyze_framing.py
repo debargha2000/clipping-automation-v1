@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""Analyze active speaker/subject horizontal position across a clip window using PyAV + NumPy."""
+
+from __future__ import annotations
+
+import json
+import sys
+import av
+import numpy as np
+
+
+def _score_columns(rgb: np.ndarray, prev_luma: np.ndarray | None, sample_w: int, sample_h: int):
+    r = rgb[:, :, 0].astype(np.float32)
+    g = rgb[:, :, 1].astype(np.float32)
+    b = rgb[:, :, 2].astype(np.float32)
+    luma = 0.299 * r + 0.587 * g + 0.114 * b
+
+    # Focus on upper-middle 8%..72% where faces, upper bodies, and gameplay subjects sit.
+    y0 = max(0, int(sample_h * 0.08))
+    y1 = max(y0 + 1, int(sample_h * 0.72))
+    roi_r, roi_g, roi_b = r[y0:y1], g[y0:y1], b[y0:y1]
+
+    # Simple skin-chroma + face-tone likelihood mask.
+    mx = np.maximum(np.maximum(roi_r, roi_g), roi_b)
+    mn = np.minimum(np.minimum(roi_r, roi_g), roi_b)
+    skin = (
+        (roi_r > 80.0) & (roi_g > 35.0) & (roi_b > 20.0) &
+        ((mx - mn) > 12.0) & (roi_r > roi_g) & (roi_r > roi_b) & (np.abs(roi_r - roi_g) > 10.0)
+    ).astype(np.float32)
+    skin_col = skin.mean(axis=0)
+
+    if prev_luma is not None:
+        diff = np.abs(luma[y0:y1] - prev_luma[y0:y1])
+        shot_change = float(diff.mean()) / 255.0
+        motion_col = (diff.mean(axis=0) / 255.0)
+    else:
+        shot_change = 0.0
+        motion_col = np.zeros(sample_w, dtype=np.float32)
+
+    # Slight vertical gradient edge proxy so non-blank areas beat empty walls when motion pauses.
+    gx = np.abs(np.diff(luma[y0:y1], axis=1, prepend=luma[y0:y1, :1])).mean(axis=0) / 255.0
+    salience = (motion_col * 3.0) + (skin_col * 0.55) + (gx * 0.25)
+    return salience, luma, shot_change
+
+
+def analyze_framing(video_path: str, start_sec: float, duration_sec: float) -> dict:
+    start = max(0.0, float(start_sec))
+    dur = max(1.0, float(duration_sec))
+    end = start + dur
+
+    container = av.open(video_path)
+    try:
+        vstream = container.streams.video[0]
+        try:
+            vstream.thread_type = "AUTO"
+            vstream.codec_context.skip_frame = "NONREF"
+        except Exception:
+            pass
+        src_w = int(vstream.width or 1920)
+        src_h = int(vstream.height or 1080)
+        if src_w <= src_h:
+            return {"keyframes": [{"t": 0.0, "x": 0.5}], "medianX": 0.5}
+
+        crop_frac = min(1.0, (src_h * (9.0 / 16.0)) / float(src_w))
+        sample_w, sample_h = 240, 135
+        win_cols = max(16, min(sample_w - 1, int(round(sample_w * crop_frac))))
+
+        # Seek slightly before start_sec to hit the preceding keyframe cleanly.
+        seek_t = max(0.0, start - 2.0)
+        if seek_t > 0:
+            container.seek(int(seek_t * av.time_base), any_frame=False, backward=True)
+
+        raw_samples: list[tuple[float, float, bool]] = []
+        bimodal_hits = 0
+        prev_luma = None
+        last_sampled_pts = -999.0
+        est_fps = max(1.0, float(vstream.average_rate or 30))
+        frame_idx = 0
+
+        for frame in container.decode(video=0):
+            frame_idx += 1
+            if frame.pts is not None and vstream.time_base is not None:
+                pts = float(frame.pts * vstream.time_base)
+            else:
+                pts = seek_t + (frame_idx / est_fps)
+            if pts < start - 0.35:
+                continue
+            if pts > end + 0.25:
+                break
+            if pts - last_sampled_pts < 0.38:
+                continue
+            last_sampled_pts = pts
+
+            rgb = frame.reformat(width=sample_w, height=sample_h, format="rgb24").to_ndarray()
+            sal_col, luma, shot_change = _score_columns(rgb, prev_luma, sample_w, sample_h)
+            prev_luma = luma
+
+            # Slide window across valid crop positions [0 .. sample_w - win_cols].
+            csum = np.concatenate([[0.0], np.cumsum(sal_col)])
+            max_x0 = max(1, sample_w - win_cols)
+            window_scores = csum[win_cols:win_cols + max_x0 + 1] - csum[:max_x0 + 1]
+            best_x0 = int(np.argmax(window_scores))
+            # Subtle bias toward center (0.5) when activity signal across frame is nearly flat/uniform.
+            peak_score = float(window_scores[best_x0]) / float(win_cols)
+            med_score = float(np.median(window_scores)) / float(win_cols)
+            if peak_score - med_score < 0.025:
+                x_norm = 0.5
+            else:
+                x_norm = max(0.0, min(1.0, best_x0 / float(max(1, max_x0))))
+
+            third = max(8, sample_w // 3)
+            left_peak = float(np.percentile(sal_col[:third], 90))
+            mid_mean = float(np.mean(sal_col[third : sample_w - third])) + 1e-4
+            right_peak = float(np.percentile(sal_col[sample_w - third :], 90))
+            if left_peak > mid_mean * 1.45 and right_peak > mid_mean * 1.45:
+                bimodal_hits += 1
+
+            rel_t = max(0.0, round(pts - start, 2))
+            raw_samples.append((rel_t, round(x_norm, 3), shot_change >= 0.13))
+    finally:
+        container.close()
+    if not raw_samples:
+        return {"keyframes": [{"t": 0.0, "x": 0.5, "cut": False}], "medianX": 0.5, "dualSpeaker": False}
+
+    # Segment by shot cuts, stabilize each shot using median position (rock-steady framing!).
+    shots: list[tuple[bool, list[tuple[float, float]]]] = [(False, [(raw_samples[0][0], raw_samples[0][1])])]
+    for rel_t, xn, is_cut in raw_samples[1:]:
+        if is_cut and (rel_t - shots[-1][1][0][0]) >= 0.8:
+            shots.append((True, [(rel_t, xn)]))
+        else:
+            shots[-1][1].append((rel_t, xn))
+
+    keyframes: list[dict] = []
+    all_x: list[float] = []
+    for s_idx, (is_cut, shot) in enumerate(shots):
+        vals = [x for _, x in shot]
+        all_x.extend(vals)
+        med = round(float(np.median(vals)), 3)
+        t_start = 0.0 if s_idx == 0 else shot[0][0]
+        if not keyframes or abs(keyframes[-1]["x"] - med) >= 0.09:
+            keyframes.append({"t": t_start, "x": med, "cut": bool(is_cut)})
+
+    dual_speaker = (bimodal_hits / float(len(raw_samples))) >= 0.42 and (src_w / float(max(1, src_h))) >= 1.55
+    median_x = round(float(np.median(all_x)), 3) if all_x else 0.5
+    return {
+        "keyframes": keyframes or [{"t": 0.0, "x": median_x, "cut": False}],
+        "medianX": median_x,
+        "dualSpeaker": bool(dual_speaker),
+    }
+
+
+if __name__ == "__main__":
+    if len(sys.argv) < 4:
+        sys.stderr.write("Usage: analyze_framing.py <video_path> <start_sec> <duration_sec>\n")
+        sys.exit(2)
+    result = analyze_framing(sys.argv[1], float(sys.argv[2]), float(sys.argv[3]))
+    sys.stdout.write(json.dumps(result))

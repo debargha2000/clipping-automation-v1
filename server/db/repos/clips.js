@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import { getDataDirs } from '../../paths.js';
+import { archiveRemovedClipFiles } from '../../pipeline/reconcile.js';
 import { withTransaction } from '../connection.js';
 import { serializeClip } from '../serializers.js';
 import { updateJob } from './jobs.js';
@@ -52,7 +54,7 @@ function bindClipParams(c, { jobId, batchIndex, status, renderStatus, createdAt 
   ];
 }
 
-export function replaceClips(db, jobId, clips) {
+export function replaceClips(db, jobId, clips, { jobsDir = null, archiveOrphans = true } = {}) {
   const now = new Date().toISOString();
 
   // Preserve clip identities (and feedback rows) across re-score/retry for matched windows.
@@ -77,6 +79,7 @@ export function replaceClips(db, jobId, clips) {
     usedIds.add(id);
     return { ...c, id };
   });
+  const removedIds = existing.filter(e => !usedIds.has(e.id)).map(e => e.id);
 
   withTransaction(db, () => {
     const keepIds = assigned.map(c => c.id);
@@ -98,6 +101,13 @@ export function replaceClips(db, jobId, clips) {
     }
     updateJob(db, jobId, { clips_generated: assigned.length });
   });
+  if (archiveOrphans && removedIds.length > 0) {
+    try {
+      archiveRemovedClipFiles(jobId, removedIds, { jobsDir: jobsDir || getDataDirs().jobsDir, reason: 'replace-clips' });
+    } catch (err) {
+      console.warn('[clips] Archive cleanup after replaceClips skipped:', err?.message || err);
+    }
+  }
   return assigned;
 }
 

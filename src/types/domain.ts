@@ -1,3 +1,15 @@
+export type HermesReasoningLevel = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';
+
+export type HermesModelCap = {
+  id: string;
+  supportsReasoning: boolean;
+  mandatory: boolean;
+  supportedEfforts: HermesReasoningLevel[];
+  supportsVision: boolean;
+  provider?: string;
+  tier?: 'default' | 'free' | 'provider' | 'paid';
+};
+
 export type Job = {
   id: string;
   source_type: 'url' | 'file';
@@ -6,15 +18,17 @@ export type Job = {
   source_key?: string | null;
   title: string;
   preset: string;
-  reframe_mode: 'blur_fit' | 'center_crop' | 'split_screen';
+  reframe_mode: 'dynamic_crop' | 'blur_fit' | 'center_crop' | 'split_screen';
   discovery_mode?: 'fixed' | 'all_best';
   render_policy?: 'top_n' | 'on_demand' | 'all';
   render_top_n?: number;
   min_score?: number;
-  hermes_reasoning?: 'low' | 'medium' | 'high';
+  hermes_reasoning?: HermesReasoningLevel;
+  hermes_model?: string | null;
+  source_quality?: '360' | '480' | '720' | '1080';
   subtitle_style?: 'karaoke' | 'bold' | 'clean';
   show_hook_banner?: boolean;
-  status: 'queued' | 'processing' | 'done' | 'failed' | 'cancelled';
+  status: 'queued' | 'processing' | 'paused' | 'done' | 'failed' | 'cancelled';
   current_stage: string;
   error_message: string | null;
   duration_sec: number | null;
@@ -22,6 +36,7 @@ export type Job = {
   video_height: number | null;
   target_count: number;
   clips_generated: number;
+  progress_pct?: number;
   created_at: string;
   updated_at: string;
 };
@@ -33,9 +48,10 @@ export type Stage = {
   key: string;
   label: string;
   requires_worker: boolean;
+  progress: number;
   note: string;
   error: string | null;
-  status: 'queued' | 'running' | 'done' | 'failed';
+  status: 'queued' | 'running' | 'paused' | 'done' | 'failed';
   started_at: string | null;
   finished_at: string | null;
 };
@@ -108,6 +124,15 @@ export type HermesCliInfo = {
   version: string | null;
   model: string | null;
   provider: string | null;
+  reasoningCaps?: {
+    model: string | null;
+    supportsReasoning: boolean;
+    mandatory: boolean;
+    supportedEfforts: HermesReasoningLevel[];
+    supportsVision: boolean;
+    source: 'cache' | 'default';
+  };
+  models?: HermesModelCap[];
   statusText: string;
 };
 
@@ -142,6 +167,23 @@ export type HealthInfo = {
     device: string;
     cuda: boolean;
     model: string;
+  };
+  resources?: {
+    mode: string;
+    cpuCount: number;
+    cpuModel: string;
+    totalRamMb: number;
+    freeRamMb: number;
+    gpuName: string | null;
+    vramTotalMb: number;
+    vramFreeMb: number;
+    hasNvenc: boolean;
+    hasAmf: boolean;
+    hasCudaDecode: boolean;
+    renderWorkers: number;
+    framingWorkers: number;
+    whisperWorkers: number;
+    jobConcurrency: number;
   };
   counts: {
     jobs: number;

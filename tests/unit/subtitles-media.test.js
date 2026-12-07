@@ -1,6 +1,28 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
-import { buildVideoFilter } from '../../server/pipeline.js';
+import { createDatabase, createJobRecord, replaceClips } from '../../server/db.js';
+import { runProcess } from '../../server/hermes.js';
+import { promoteRenderedFile } from '../../server/infra/process.js';
+import { resolveBinaries } from '../../server/paths.js';
+import {
+  analyzeDynamicCrop,
+  assertClipSeekSync,
+  buildDynamicCropFilter,
+  buildVideoFilter,
+  createFfmpegProgressParser,
+  createYtdlpProgressParser,
+  formatEta,
+  parseShowinfoPts,
+  probeMedia,
+  renderClipById,
+  renderSingleClip,
+  verifyMediaContinuity,
+} from '../../server/pipeline.js';
+import { buildYtdlpDownloadArgs, buildYtdlpFormat, executeIngestStage } from '../../server/pipeline/stages/ingest.js';
 import {
   buildAssContent,
   buildClipCaptionCues,
@@ -68,4 +90,373 @@ test('Subtitle builders escape ASS backslashes, support karaoke & clean modes, a
 
   const splitFilter = buildVideoFilter({ isPortrait: false, reframeMode: 'split_screen', escapedAss: 'a.ass' });
   assert.ok(splitFilter.includes('crop=1080:680') && splitFilter.includes('crop=1080:1240') && splitFilter.includes('vstack=inputs=2'));
+  assert.equal(splitFilter.includes('setpts=PTS-STARTPTS'), false, 'Video filter must not decouple video PTS via independent setpts');
+});
+
+test('Seek guard parses showinfo PTS, verifies A/V sync during clip render, and rejects desynced streams', async () => {
+  const parsed = parseShowinfoPts(
+    '[Parsed_showinfo_0 @ 0x1] n:0 pts:10800 pts_time:2442.24 duration:640\n' +
+    '[Parsed_ashowinfo_0 @ 0x2] n:0 pts:0 pts_time:674.52 fmt:fltp'
+  );
+  assert.equal(parsed.videoPts, 2442.24);
+  assert.equal(parsed.audioPts, 674.52);
+
+  const { ffmpeg } = resolveBinaries();
+  assert.ok(ffmpeg, 'ffmpeg binary required');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clipsmith-avsync-'));
+  try {
+    const cleanSrc = path.join(tmpDir, 'clean.mp4');
+    const mkClean = await runProcess(ffmpeg, [
+      '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=25:duration=10',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:duration=10',
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', cleanSrc,
+    ]);
+    assert.equal(mkClean.code, 0);
+
+    await verifyMediaContinuity(cleanSrc, 10);
+
+    const assPath = path.join(tmpDir, 'clip.ass');
+    fs.writeFileSync(assPath, buildAssContent({
+      cues: [{ start: 0.2, end: 2.5, text: 'Synced line' }],
+      hook: 'Sync test',
+      clipDuration: 4,
+    }), 'utf8');
+    const outClip = path.join(tmpDir, 'rendered.mp4');
+    await renderSingleClip({
+      sourcePath: cleanSrc,
+      clip: { id: 'c1', start_sec: 4.5, end_sec: 8.5 },
+      outputPath: outClip,
+      subtitlePath: assPath,
+      videoWidth: 640,
+      videoHeight: 360,
+      reframeMode: 'blur_fit',
+    });
+    assert.ok(fs.existsSync(outClip) && fs.statSync(outClip).size > 1000);
+
+    // Create a broken file whose video stream ends at 2s while audio continues for 10s.
+    const brokenSrc = path.join(tmpDir, 'broken.mp4');
+    const mkBroken = await runProcess(ffmpeg, [
+      '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=25:duration=2',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:duration=10',
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', brokenSrc,
+    ]);
+    assert.equal(mkBroken.code, 0);
+
+    await assert.rejects(
+      () => verifyMediaContinuity(brokenSrc, 10),
+      /corrupted|missing|desync|gap/i
+    );
+    await assert.rejects(
+      () => renderSingleClip({
+        sourcePath: brokenSrc,
+        clip: { id: 'c2', start_sec: 5.0, end_sec: 8.0 },
+        outputPath: path.join(tmpDir, 'bad.mp4'),
+        subtitlePath: assPath,
+        videoWidth: 640,
+        videoHeight: 360,
+        reframeMode: 'blur_fit',
+      }),
+      /unavailable|desync|corrupted/i
+    );
+
+    const dynCropExpr = buildDynamicCropFilter([{ t: 0, x: 0.1, cut: false }, { t: 2, x: 0.85, cut: false }]);
+    assert.ok(dynCropExpr.includes('crop=trunc(ih*9/16/2)*2:ih:'));
+    assert.ok(dynCropExpr.includes('clip((t-'));
+    const dynFilter = buildVideoFilter({
+      isPortrait: false,
+      reframeMode: 'dynamic_crop',
+      escapedAss: 'a.ass',
+      dynamicCropExpr: dynCropExpr,
+    });
+    assert.ok(dynFilter.includes('lanczos') && dynFilter.includes('unsharp'));
+
+    const dualFilter = buildVideoFilter({
+      isPortrait: false,
+      reframeMode: 'dynamic_crop',
+      escapedAss: 'a.ass',
+      dualSpeaker: true,
+    });
+    assert.ok(dualFilter.includes('scale=1080:960') && dualFilter.includes('vstack=inputs=2'));
+
+    const dynSrc = path.join(tmpDir, 'dyn_src.mp4');
+    const mkDyn = await runProcess(ffmpeg, [
+      '-y', '-f', 'lavfi', '-i', 'color=c=black:s=1280x720:r=25:d=4',
+      '-f', 'lavfi', '-i', 'sine=frequency=520:duration=4',
+      '-vf', "drawbox=x='if(lt(t,2),180,960)':y=200:w=140:h=220:color=white:t=fill",
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', dynSrc,
+    ]);
+    assert.equal(mkDyn.code, 0);
+
+    const cropPlan = await analyzeDynamicCrop({
+      sourcePath: dynSrc,
+      startSec: 0,
+      durationSec: 4,
+    });
+    assert.ok(Array.isArray(cropPlan.keyframes) && cropPlan.keyframes.length >= 1);
+
+    const dynClipOut = path.join(tmpDir, 'dyn_rendered.mp4');
+    await renderSingleClip({
+      sourcePath: dynSrc,
+      clip: { id: 'c3', start_sec: 0, end_sec: 4 },
+      outputPath: dynClipOut,
+      subtitlePath: assPath,
+      videoWidth: 1280,
+      videoHeight: 720,
+      reframeMode: 'dynamic_crop',
+    });
+    const dynMeta = await probeMedia(dynClipOut);
+    assert.equal(dynMeta.width, 1080);
+    assert.equal(dynMeta.height, 1920);
+
+    const events = [];
+    const dlParse = createYtdlpProgressParser((pct, note) => events.push({ pct, note }));
+    dlParse('[download] Destination: source.f137.mp4\n[download]  50.0% of    1.00GiB at    2.50MiB/s ETA 03:20\n');
+    dlParse('[download] Destination: source.f140-1.m4a\n[download]  50.0% of  100.00MiB at    1.50MiB/s ETA 00:33\n');
+    const vidEv = events.find(e => e.note.includes('2.50MiB/s'));
+    const audEv = events.find(e => e.note.includes('1.50MiB/s'));
+    assert.ok(vidEv && vidEv.note.includes('ETA 03:20') && vidEv.pct > 16);
+    assert.ok(audEv && audEv.pct > vidEv.pct, 'Audio track progress must stay monotonic above video track');
+
+    const ffTicks = [];
+    const ffParse = createFfmpegProgressParser(20, info => ffTicks.push(info));
+    ffParse('out_time_us=10000000\nspeed=4.0x\nprogress=continue\n');
+    assert.equal(ffTicks.length, 1);
+    assert.equal(ffTicks[0].ratio, 0.5);
+    assert.equal(formatEta(ffTicks[0].etaSec), '3s');
+
+    for (const h of [360, 480, 720, 1080]) {
+      const fmt = buildYtdlpFormat(h);
+      assert.ok(fmt.includes(`height<=${h}`), `format string must cap at ${h}p`);
+      assert.ok(fmt.includes('[protocol!*=m3u8]'), 'format string must exclude m3u8/HLS');
+    }
+    const dlArgs = buildYtdlpDownloadArgs({ url: 'https://example.com/vod', jobDir: tmpDir, maxHeight: 480 });
+    assert.ok(dlArgs.includes('--continue') && dlArgs.includes('--no-quiet') && dlArgs.includes('--progress') && dlArgs.includes('--newline'));
+    assert.ok(dlArgs.includes('after_move:filepath') && dlArgs[dlArgs.indexOf('-f') + 1].includes('height<=480'));
+
+    // Regression test for executeIngestStage URL path (exercises expectedBytes check, yt-dlp --no-quiet --progress, & cleanup)
+    const { ytdlp: realYtdlp } = resolveBinaries();
+    if (realYtdlp) {
+      const vidBytes = fs.readFileSync(dynSrc);
+      const mediaSrv = http.createServer((req, res) => {
+        res.writeHead(200, {
+          'Content-Type': 'video/mp4',
+          'Content-Length': String(vidBytes.length),
+          'Accept-Ranges': 'bytes',
+        });
+        res.end(req.method === 'HEAD' ? undefined : vidBytes);
+      });
+      await new Promise(resolve => mediaSrv.listen(0, '127.0.0.1', resolve));
+      const mediaUrl = `http://127.0.0.1:${mediaSrv.address().port}/demo.mp4`;
+      const ingestDb = createDatabase(':memory:');
+      try {
+        const jobDir = path.join(tmpDir, 'ingest-job');
+        fs.mkdirSync(jobDir, { recursive: true });
+        const b = createJobRecord(ingestDb, {
+          source_type: 'url',
+          stream_url: mediaUrl,
+          title: 'Local HTTP Ingest Test',
+          source_quality: '480',
+          authorized: true,
+        });
+        const ingestEvents = [];
+        const summary = await executeIngestStage({
+          db: ingestDb,
+          jobId: b.job.id,
+          jobsDir: tmpDir,
+          jobDir,
+          fromStage: 'ingest',
+          registerChild: () => {},
+          onProgress: ev => ingestEvents.push(ev),
+        });
+        assert.ok(summary.includes('Acquired VOD via yt-dlp'));
+        assert.ok(ingestEvents.some(e => e.progress >= 90));
+      } finally {
+        ingestDb.close();
+        mediaSrv.closeAllConnections?.();
+        await new Promise(r => mediaSrv.close(r));
+      }
+    }
+  } finally {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
+  }
+});
+
+test('promoteRenderedFile recovers from destination locks and assertClipSeekSync clamps near EOF', async t => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clipsmith-promote-'));
+  try {
+    const dest = path.join(tmpDir, 'clip-a.mp4');
+    const src1 = path.join(tmpDir, 'clip-a.1.tmp.mp4');
+    fs.writeFileSync(src1, 'v1-mp4');
+    const promoted1 = await promoteRenderedFile(src1, dest, { attempts: 2 });
+    assert.equal(promoted1, dest);
+    assert.equal(fs.readFileSync(dest, 'utf8'), 'v1-mp4');
+    assert.equal(fs.existsSync(src1), false);
+
+    // Simulate persistent Windows NTFS lock on `dest` so promotion falls back to a versioned file cleanly.
+    const origRename = fs.promises.rename.bind(fs.promises);
+    const origCopyFile = fs.promises.copyFile.bind(fs.promises);
+    t.mock.method(fs.promises, 'rename', async (from, to) => {
+      if (to === dest) {
+        const err = new Error('locked');
+        err.code = 'EPERM';
+        throw err;
+      }
+      return origRename(from, to);
+    });
+    t.mock.method(fs.promises, 'copyFile', async (from, to) => {
+      if (to === dest) {
+        const err = new Error('locked');
+        err.code = 'EBUSY';
+        throw err;
+      }
+      return origCopyFile(from, to);
+    });
+
+    const src2 = path.join(tmpDir, 'clip-a.2.tmp.mp4');
+    fs.writeFileSync(src2, 'v2-mp4');
+    const promoted2 = await promoteRenderedFile(src2, dest, { attempts: 2 });
+    assert.notEqual(promoted2, dest);
+    assert.equal(path.dirname(promoted2), tmpDir);
+    assert.ok(path.basename(promoted2).startsWith('clip-a-'));
+    assert.equal(fs.readFileSync(promoted2, 'utf8'), 'v2-mp4');
+    assert.equal(fs.existsSync(src2), false);
+
+    // Clip near EOF should clamp seek probes inside sourceDuration without overshooting EOF.
+    const { ffmpeg } = resolveBinaries();
+    if (ffmpeg) {
+      const eofMp4 = path.join(tmpDir, 'short-5s.mp4');
+      await runProcess(ffmpeg, [
+        '-y',
+        '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30:duration=5',
+        '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100:duration=5',
+        '-c:v', 'libx264', '-preset', 'ultrafast',
+        '-c:a', 'aac',
+        eofMp4,
+      ]);
+      await assertClipSeekSync(eofMp4, 4.5, 4, { sourceDuration: 5 });
+    }
+  } finally {
+    try { fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
+  }
+});
+
+test('Workstream 1 EPERM repro: dual src+dest lock fallback, structured error context, and on-demand tmp+promote path', async t => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clipsmith-eperm-'));
+  const prevDataDir = process.env.CLIPSMITH_DATA_DIR;
+  process.env.CLIPSMITH_DATA_DIR = tmpDir;
+  const db = createDatabase(':memory:');
+  try {
+    // 1) Transient src lock + persistent dest lock must retry versioned promotion and emit structured metadata
+    const dest = path.join(tmpDir, 'locked-clip.mp4');
+    const src = path.join(tmpDir, 'locked-clip.1.tmp.mp4');
+    fs.writeFileSync(dest, 'in-use-dest');
+    fs.writeFileSync(src, 'fresh-src');
+
+    const origRename = fs.promises.rename.bind(fs.promises);
+    const origCopyFile = fs.promises.copyFile.bind(fs.promises);
+    let altRenameFailures = 2;
+    const renameMock = t.mock.method(fs.promises, 'rename', async (from, to) => {
+      if (to === dest) {
+        const err = new Error('dest locked');
+        err.code = 'EPERM';
+        throw err;
+      }
+      if (from === src && altRenameFailures > 0) {
+        altRenameFailures--;
+        const err = new Error('src momentarily held');
+        err.code = 'EBUSY';
+        throw err;
+      }
+      return origRename(from, to);
+    });
+    const copyMock = t.mock.method(fs.promises, 'copyFile', async (from, to) => {
+      if (to === dest) {
+        const err = new Error('dest locked copy');
+        err.code = 'EBUSY';
+        throw err;
+      }
+      if (from === src) {
+        const err = new Error('src momentarily held copy');
+        err.code = 'EBUSY';
+        throw err;
+      }
+      return origCopyFile(from, to);
+    });
+
+    let promoMeta = null;
+    const promoted = await promoteRenderedFile(src, dest, {
+      attempts: 3,
+      retryDelayBaseMs: 5,
+      onPromoted: meta => { promoMeta = meta; },
+    });
+    assert.notEqual(promoted, dest);
+    assert.equal(fs.readFileSync(promoted, 'utf8'), 'fresh-src');
+    assert.ok(promoMeta && promoMeta.attemptsUsed >= 3 && promoMeta.lockCodes.includes('EPERM') && promoMeta.lockCodes.includes('EBUSY'));
+
+    // 2) Permanent lock must include structured promotionContext on error
+    const deadSrc = path.join(tmpDir, 'dead.tmp.mp4');
+    const deadDest = path.join(tmpDir, 'dead.mp4');
+    fs.writeFileSync(deadSrc, 'x');
+    renameMock.mock.mockImplementation(async () => { const e = new Error('perm'); e.code = 'EPERM'; throw e; });
+    copyMock.mock.mockImplementation(async () => { const e = new Error('busy'); e.code = 'EBUSY'; throw e; });
+    await assert.rejects(
+      () => promoteRenderedFile(deadSrc, deadDest, { attempts: 2, retryDelayBaseMs: 5 }),
+      err => Boolean(err.promotionContext && err.promotionContext.attemptsUsed >= 2 && err.message.includes('EPERM'))
+    );
+    renameMock.mock.restore();
+    copyMock.mock.restore();
+
+    // 3) renderClipById (server/pipeline/stages/on-demand.js) must encode via tmpPath + promoteRenderedFile and persist promoted path
+    const { ffmpeg } = resolveBinaries();
+    if (ffmpeg) {
+      const srcMp4 = path.join(tmpDir, 'src-on-demand.mp4');
+      await runProcess(ffmpeg, [
+        '-y',
+        '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=30:duration=6',
+        '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100:duration=6',
+        '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac',
+        srcMp4,
+      ]);
+      const b = createJobRecord(db, {
+        source_type: 'file', stream_url: '', source_path: srcMp4, title: 'OnDemand EPERM Repro', target_count: 2,
+      });
+      const [clip] = replaceClips(db, b.job.id, [{
+        start_sec: 0, end_sec: 4, duration_sec: 4, start_label: '0:00', end_label: '0:04',
+        hook: 'On demand lock test', caption: 'c', excerpt: 'e', rationale: 'r', tags: ['moment'],
+        score: 85, base_score: 85, feedback_boost: 0, render_status: 'not_rendered',
+      }]);
+      const lockedOutPath = path.join(tmpDir, 'jobs', b.job.id, 'clips', `${clip.id}.mp4`);
+      fs.mkdirSync(path.dirname(lockedOutPath), { recursive: true });
+      fs.writeFileSync(lockedOutPath, 'locked-existing-file');
+
+      const origRen = fs.promises.rename.bind(fs.promises);
+      const origCpy = fs.promises.copyFile.bind(fs.promises);
+      t.mock.method(fs.promises, 'rename', async (from, to) => {
+        if (path.resolve(to) === path.resolve(lockedOutPath)) {
+          const e = new Error('browser holding mp4');
+          e.code = 'EPERM';
+          throw e;
+        }
+        return origRen(from, to);
+      });
+      t.mock.method(fs.promises, 'copyFile', async (from, to) => {
+        if (path.resolve(to) === path.resolve(lockedOutPath)) {
+          const e = new Error('browser holding mp4');
+          e.code = 'EBUSY';
+          throw e;
+        }
+        return origCpy(from, to);
+      });
+
+      const updated = await renderClipById(db, clip.id);
+      assert.equal(updated.render_status, 'rendered');
+      assert.notEqual(path.resolve(updated.render_path), path.resolve(lockedOutPath));
+      assert.ok(fs.existsSync(updated.render_path));
+    }
+  } finally {
+    db.close();
+    if (prevDataDir === undefined) delete process.env.CLIPSMITH_DATA_DIR;
+    else process.env.CLIPSMITH_DATA_DIR = prevDataDir;
+    try { fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
+  }
 });

@@ -1,6 +1,7 @@
 import { getConfig } from '../config.js';
 import { runProcess } from '../infra/process.js';
 import { resolveBinaries } from '../paths.js';
+import { listHermesModelsWithCaps, resolveModelReasoningCaps } from './capabilities.js';
 
 let _cachedHermesProbe = null;
 let _cachedHermesAt = 0;
@@ -38,13 +39,17 @@ async function runHermesProbeNow(hermes) {
     statusText = err.message;
   }
 
+  const cfgModel = getConfig().hermes.model;
+  const activeModel = model || cfgModel;
   _cachedHermesProbe = {
     installed: true,
     healthy,
     binary: hermes,
     version,
-    model,
-    provider,
+    model: activeModel,
+    provider: provider || getConfig().hermes.provider,
+    reasoningCaps: resolveModelReasoningCaps(activeModel),
+    models: listHermesModelsWithCaps(activeModel),
     statusText,
     probing: false,
   };
@@ -62,6 +67,8 @@ export async function probeHermesCli({ force = false, wait = false } = {}) {
       version: null,
       model: null,
       provider: null,
+      reasoningCaps: resolveModelReasoningCaps(null),
+      models: [],
       statusText: 'Hermes CLI binary not found on PATH or standard install locations.',
       probing: false,
     };
@@ -88,6 +95,8 @@ export async function probeHermesCli({ force = false, wait = false } = {}) {
       version: 'Hermes Agent CLI detected',
       model,
       provider,
+      reasoningCaps: resolveModelReasoningCaps(model),
+      models: listHermesModelsWithCaps(model),
       statusText: 'Checking Hermes CLI status in background…',
       probing: true,
     }

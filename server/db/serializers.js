@@ -11,12 +11,15 @@ export function serializeJob(row) {
   return {
     ...row,
     clips_generated: Number(row.clips_generated || 0),
+    progress_pct: Number(row.progress_pct ?? (row.status === 'done' ? 100 : 0)),
     target_count: Number(row.target_count || 6),
     render_top_n: Number(row.render_top_n ?? 6),
     min_score: Number(row.min_score ?? 55),
     discovery_mode: row.discovery_mode || 'fixed',
     render_policy: row.render_policy || 'top_n',
     hermes_reasoning: row.hermes_reasoning || 'medium',
+    hermes_model: row.hermes_model || null,
+    source_quality: row.source_quality || '1080',
     subtitle_style: row.subtitle_style || 'karaoke',
     show_hook_banner: row.show_hook_banner == null ? true : Boolean(row.show_hook_banner),
   };
@@ -25,6 +28,7 @@ export function serializeJob(row) {
 export function serializeStage(row) {
   return {
     ...row,
+    progress: Number(row.progress ?? (row.status === 'done' ? 100 : 0)),
     requires_worker: Boolean(row.requires_worker),
   };
 }

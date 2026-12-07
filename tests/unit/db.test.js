@@ -17,7 +17,14 @@ import {
   updateJob,
   updateStage,
 } from '../../server/db.js';
-import { canonicalizeStreamUrl, recoverInterruptedJobs, selectClipsToRender } from '../../server/pipeline.js';
+import {
+  archiveRemovedClipFiles,
+  auditJobStorageAndDrift,
+  canonicalizeStreamUrl,
+  reconcileJobStorage,
+  recoverInterruptedJobs,
+  selectClipsToRender,
+} from '../../server/pipeline.js';
 
 test('SQLite schema, job lifecycle, and crash recovery', () => {
   const db = createDatabase(':memory:');
@@ -36,12 +43,13 @@ test('SQLite schema, job lifecycle, and crash recovery', () => {
 
   updateJob(db, bundle.job.id, { status: 'processing', current_stage: 'transcribe' });
   updateStage(db, bundle.job.id, 'ingest', { status: 'done' });
-  updateStage(db, bundle.job.id, 'transcribe', { status: 'running' });
+  updateStage(db, bundle.job.id, 'transcribe', { status: 'running', progress: 42 });
 
   recoverInterruptedJobs(db);
   const after = getJobBundle(db, bundle.job.id);
-  assert.equal(after.job.status, 'failed');
-  assert.equal(after.stages.find(s => s.key === 'transcribe').status, 'failed');
+  assert.equal(after.job.status, 'paused');
+  assert.equal(after.stages.find(s => s.key === 'transcribe').status, 'paused');
+  assert.equal(after.stages.find(s => s.key === 'transcribe').progress, 42);
   assert.equal(after.stages.find(s => s.key === 'ingest').status, 'done');
   db.close();
   closeDb();
@@ -99,7 +107,7 @@ test('getDb with explicit path returns fresh connection and recoverInterruptedJo
 
   recoverInterruptedJobs(db);
   const after = getJobBundle(db, bundle.job.id);
-  assert.equal(after.clips.find(c => c.id === c1.id).render_status, 'failed');
+  assert.equal(after.clips.find(c => c.id === c1.id).render_status, 'not_rendered');
   assert.equal(after.clips.find(c => c.id === c2.id).render_status, 'rendered');
   db.close();
 });
@@ -145,6 +153,24 @@ test('Multi-batch DB append, Top-N selection, URL canonicalization, and reusable
     assert.equal(selectClipsToRender(inserted1, { render_policy: 'on_demand', render_top_n: 6 }).size, 0);
     assert.equal(selectClipsToRender(inserted1, { render_policy: 'all', render_top_n: 6 }).size, inserted1.length);
 
+    const spreadClips = [
+      ...Array.from({ length: 12 }, (_, idx) => ({
+        id: `early-${idx}`,
+        start_sec: 30 + idx * 45,
+        end_sec: 65 + idx * 45,
+        score: 96 - idx * 0.3,
+        rank_index: idx + 1,
+      })),
+      { id: 'mid-1', start_sec: 2200, end_sec: 2245, score: 86, rank_index: 13 },
+      { id: 'mid-2', start_sec: 3100, end_sec: 3145, score: 85, rank_index: 14 },
+      { id: 'late-1', start_sec: 4800, end_sec: 4845, score: 84, rank_index: 15 },
+      { id: 'late-2', start_sec: 6200, end_sec: 6245, score: 83, rank_index: 16 },
+    ];
+    const pickedIds = selectClipsToRender(spreadClips, { render_policy: 'top_n', render_top_n: 6 });
+    assert.equal(pickedIds.size, 6);
+    assert.ok(pickedIds.has('early-0'));
+    assert.ok([...pickedIds].some(id => id.startsWith('mid-') || id.startsWith('late-')));
+
     const b2 = createJobRecord(db, {
       source_type: 'url', stream_url: 'https://youtu.be/dQw4w9WgXcQ', source_key: sourceKey,
       title: 'Second job same URL', preset: 'podcast', reframe_mode: 'blur_fit', target_count: 4,
@@ -156,8 +182,99 @@ test('Multi-batch DB append, Top-N selection, URL canonicalization, and reusable
 
     fs.unlinkSync(tmpCacheFile);
     assert.equal(findReusableSourceJob(db, sourceKey, b2.job.id), null);
+
+    updateStage(db, b2.job.id, 'ingest', { status: 'done' });
+    updateStage(db, b2.job.id, 'transcribe', { status: 'running', progress: 48 });
+    const progBundle = getJobBundle(db, b2.job.id);
+    assert.equal(progBundle.stages.find(s => s.key === 'ingest')?.progress, 100);
+    assert.equal(progBundle.stages.find(s => s.key === 'transcribe')?.progress, 48);
+    assert.equal(progBundle.job.progress_pct, 27);
   } finally {
     try { if (fs.existsSync(tmpCacheFile)) fs.unlinkSync(tmpCacheFile); } catch {}
     db.close();
+  }
+});
+
+test('Workstream 2 drift repro: audit, adopt valid MP4s, repair missing files, archive orphans & replaceClips cleanup', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clipsmith-reconcile-'));
+  const jobsDir = path.join(tmpDir, 'jobs');
+  const db = createDatabase(':memory:');
+  try {
+    const b = createJobRecord(db, {
+      source_type: 'file', stream_url: '', source_path: path.join(tmpDir, 'source.mp4'),
+      title: 'Drift Job', preset: 'gaming', reframe_mode: 'blur_fit', target_count: 3,
+    });
+    fs.writeFileSync(path.join(tmpDir, 'source.mp4'), 'src-bytes');
+
+    const jobDir = path.join(jobsDir, b.job.id);
+    const clipsDir = path.join(jobDir, 'clips');
+    const subsDir = path.join(jobDir, 'subs');
+    fs.mkdirSync(clipsDir, { recursive: true });
+    fs.mkdirSync(subsDir, { recursive: true });
+
+    const [clipOk, clipMissing, clipAdoptable] = replaceClips(db, b.job.id, [
+      { hook: 'Valid', caption: 'c', rationale: 'r', tags: ['moment'], score: 90, duration_sec: 10, start_sec: 0, end_sec: 10, start_label: '0:00', end_label: '0:10', render_status: 'rendered' },
+      { hook: 'Missing', caption: 'c', rationale: 'r', tags: ['moment'], score: 88, duration_sec: 10, start_sec: 12, end_sec: 22, start_label: '0:12', end_label: '0:22', render_status: 'rendered' },
+      { hook: 'AdoptMe', caption: 'c', rationale: 'r', tags: ['moment'], score: 85, duration_sec: 10, start_sec: 24, end_sec: 34, start_label: '0:24', end_label: '0:34', render_status: 'not_rendered' },
+    ]);
+
+    const okMp4 = path.join(clipsDir, `${clipOk.id}.mp4`);
+    const missMp4 = path.join(clipsDir, `${clipMissing.id}.mp4`);
+    const adoptMp4 = path.join(clipsDir, `${clipAdoptable.id}-1796000000000.mp4`);
+    const orphanId = '11111111-1111-4111-8111-111111111111';
+    const orphanMp4 = path.join(clipsDir, `${orphanId}.mp4`);
+    const orphanAss = path.join(subsDir, `${orphanId}.ass`);
+    const orphanSrt = path.join(subsDir, `${orphanId}.srt`);
+
+    fs.writeFileSync(okMp4, 'valid-ok-bytes');
+    fs.writeFileSync(adoptMp4, 'valid-adopt-bytes');
+    fs.writeFileSync(orphanMp4, 'orphan-mp4-bytes');
+    fs.writeFileSync(orphanAss, 'orphan-ass');
+    fs.writeFileSync(orphanSrt, 'orphan-srt');
+
+    db.prepare(`UPDATE clips SET render_path = ?, render_url = ? WHERE id = ?`).run(okMp4, `/media/jobs/${b.job.id}/clips/${clipOk.id}.mp4`, clipOk.id);
+    db.prepare(`UPDATE clips SET render_path = ?, render_url = ? WHERE id = ?`).run(missMp4, `/media/jobs/${b.job.id}/clips/${clipMissing.id}.mp4`, clipMissing.id);
+
+    const before = auditJobStorageAndDrift(db, b.job.id, { jobsDir });
+    assert.equal(before.drift.adoptable.length, 1);
+    assert.equal(before.drift.missingRendered.length, 1);
+    assert.equal(before.drift.orphanMp4s.length, 1);
+    assert.equal(before.drift.orphanSubs.length, 2);
+
+    const rec = await reconcileJobStorage(db, b.job.id, {
+      jobsDir,
+      apply: true,
+      verifyMedia: async p => ({ durationSec: 10, width: 1080, height: 1920, hasAudio: true, path: p }),
+    });
+    assert.equal(rec.adopted.length, 1);
+    assert.equal(rec.repaired.length, 1);
+    assert.equal(rec.archived.length, 3);
+    assert.equal(fs.existsSync(orphanMp4), false);
+    assert.ok(fs.existsSync(path.join(rec.archiveDir, 'clips', `${orphanId}.mp4`)));
+
+    const bundleAfter = getJobBundle(db, b.job.id);
+    assert.equal(bundleAfter.clips.find(c => c.id === clipAdoptable.id).render_status, 'rendered');
+    assert.equal(bundleAfter.clips.find(c => c.id === clipAdoptable.id).render_path, adoptMp4);
+    assert.equal(bundleAfter.clips.find(c => c.id === clipMissing.id).render_status, 'failed');
+    assert.equal(rec.after.drift.adoptable.length, 0);
+    assert.equal(rec.after.drift.missingRendered.length, 0);
+    assert.equal(rec.after.drift.orphanMp4s.length, 0);
+    assert.equal(rec.after.drift.orphanSubs.length, 0);
+
+    // replaceClips must archive removed clip IDs after DB commit while leaving kept matched clip intact
+    fs.writeFileSync(path.join(subsDir, `${clipOk.id}.ass`), 'kept-ass');
+    fs.writeFileSync(path.join(subsDir, `${clipAdoptable.id}.ass`), 'removed-ass');
+    const keptNext = [{ hook: 'Valid', caption: 'c2', rationale: 'r', tags: ['moment'], score: 91, duration_sec: 10, start_sec: 0, end_sec: 10, start_label: '0:00', end_label: '0:10', render_status: 'rendered', render_path: okMp4 }];
+    replaceClips(db, b.job.id, keptNext, { jobsDir });
+    assert.equal(fs.existsSync(okMp4), true);
+    assert.equal(fs.existsSync(adoptMp4), false);
+    assert.equal(fs.existsSync(path.join(subsDir, `${clipAdoptable.id}.ass`)), false);
+
+    // Direct idempotent call to archiveRemovedClipFiles on an already-archived ID is a clean no-op
+    const noopArch = archiveRemovedClipFiles(b.job.id, [clipAdoptable.id], { jobsDir });
+    assert.equal(noopArch.archived.length, 0);
+  } finally {
+    db.close();
+    try { fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
   }
 });

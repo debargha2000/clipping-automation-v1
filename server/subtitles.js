@@ -73,8 +73,9 @@ export function buildClipCaptionCues({ segments, clipStart, clipEnd }) {
       chunk.push(w);
       const endsSentence = /[.!?]$/.test(w.word);
       const span = chunk[chunk.length - 1].end - chunk[0].start;
+      const charCount = chunk.reduce((acc, item) => acc + item.word.length + 1, 0);
       const nextGap = i + 1 < allWords.length ? allWords[i + 1].start - w.end : 99;
-      if (chunk.length >= 4 || endsSentence || span >= 2.2 || nextGap > 0.45) {
+      if (chunk.length >= 3 || charCount >= 22 || endsSentence || span >= 2.0 || nextGap > 0.42) {
         flushChunk();
       }
     }
@@ -121,8 +122,8 @@ PlayResY: 1920
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Caption,Arial,${captionSize},${captionPrimary},${captionSecondary},&H00000000,&H99000000,-1,0,0,0,100,100,0,0,1,4,2,2,70,70,290,1
-Style: Hook,Arial,54,&H003DFFC6,&H00FFFFFF,&H00000000,&HB00A0B0D,-1,0,0,0,100,100,0,0,3,14,0,8,70,70,170,1
+Style: Caption,Arial,${captionSize},${captionPrimary},${captionSecondary},&H00000000,&H99000000,-1,0,0,0,100,100,0,0,1,4,2,2,72,72,265,1
+Style: Hook,Arial,54,&H003DFFC6,&H00FFFFFF,&H00000000,&HB00A0B0D,-1,0,0,0,100,100,0,0,3,14,0,8,72,72,165,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text`;
@@ -132,7 +133,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text`
   const cleanHook = escapeAssText(hook);
   if (showHookBanner && style !== 'clean' && cleanHook) {
     const hookEnd = Math.min(dur, 2.8);
-    lines.push(`Dialogue: 1,0:00:00.00,${formatAssTime(hookEnd)},Hook,,0,0,0,,${cleanHook}`);
+    lines.push(`Dialogue: 1,0:00:00.00,${formatAssTime(hookEnd)},Hook,,0,0,0,,{\\fad(120,160)\\fscx92\\fscy92\\t(0,150,\\fscx100\\fscy100)}${cleanHook}`);
   }
 
   for (const cue of cues) {

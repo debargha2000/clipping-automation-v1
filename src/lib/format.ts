@@ -3,6 +3,7 @@ import type { Clip, Job } from '../types/domain';
 const JOB_STATUS_STYLES: Record<string, string> = {
   queued: 'bg-[#141821] text-[var(--color-ink-dim)] border-[#232832]',
   processing: 'bg-[#1d1706] text-[var(--color-warn)] border-[#3a2d0b]',
+  paused: 'bg-[#0f1b29] text-[#60a5fa] border-[#1e3a5f]',
   done: 'bg-[#111a0f] text-[var(--color-accent)] border-[#1e3515]',
   failed: 'bg-[#1b0f0f] text-[var(--color-danger)] border-[#3a1e1e]',
   cancelled: 'bg-[#141821] text-[var(--color-ink-dim)] border-[#232832]',

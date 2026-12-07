@@ -30,7 +30,7 @@ async function shutdown(signal) {
       server.close(() => resolve());
       server.closeIdleConnections?.();
     });
-    await abortActiveQueue({ timeoutMs: 3000 });
+    await abortActiveQueue({ mode: 'pause', timeoutMs: 3000 });
     closeDb();
   } catch (err) {
     console.error('[clipsmith] Error during shutdown:', err);

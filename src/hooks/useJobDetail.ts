@@ -15,9 +15,11 @@ import {
   deleteJobRequest,
   fetchJobBundle,
   generateMoreClipsRequest,
+  pauseJobRequest,
   renderClipRequest,
   renderClipsBatchRequest,
   rescoreJobRequest,
+  resumeJobRequest,
   retryJobRequest,
   updateClipRequest,
 } from '../lib/jobsApi';
@@ -65,18 +67,20 @@ export function useJobDetail(id: string | undefined) {
 
   const hasRenderingClip = useMemo(() => clips.some(c => c.render_status === 'rendering'), [clips]);
   const isJobActive = Boolean(job && (job.status === 'queued' || job.status === 'processing'));
-  usePolling(load, isJobActive || hasRenderingClip, 1800);
+  const isRenderActionBusy = Boolean(busyAction && (busyAction.startsWith('rerender:') || busyAction.startsWith('render-batch:')));
+  usePolling(load, isJobActive || hasRenderingClip || isRenderActionBusy, 900);
 
   const stats = useMemo(() => {
     const approved = clips.filter(c => c.status === 'approved').length;
     const rejected = clips.filter(c => c.status === 'rejected').length;
     const rendered = clips.filter(c => c.render_status === 'rendered').length;
+    const failed = clips.filter(c => c.render_status === 'failed').length;
     const unrendered = clips.filter(c => c.render_status === 'not_rendered' || c.render_status === 'failed').length;
     const unrenderedApproved = clips.filter(
       c => c.status === 'approved' && (c.render_status === 'not_rendered' || c.render_status === 'failed')
     ).length;
     const batchIndices = [...new Set(clips.map(c => c.batch_index || 1))].sort((a, b) => a - b);
-    return { approved, rejected, rendered, unrendered, unrenderedApproved, batchIndices };
+    return { approved, rejected, rendered, failed, unrendered, unrenderedApproved, batchIndices };
   }, [clips]);
 
   const visibleClips = useMemo(() => {
@@ -164,11 +168,28 @@ export function useJobDetail(id: string | undefined) {
     });
   }
 
-  async function renderClipsBatchScope(scope: 'approved' | 'next_n' | 'all') {
+  async function renderClipsBatchScope(scope: 'approved' | 'next_n' | 'all' | 'failed') {
     if (!job) return;
     await runBusyAction(`render-batch:${scope}`, async () => {
       const res = await renderClipsBatchRequest(job.id, scope, job.render_top_n || 6);
       setNotice(res.queued > 0 ? `Queued ${res.queued} clip(s) for sequential 9:16 MP4 rendering…` : 'No unrendered clips matched that selection.');
+    });
+  }
+
+  async function pauseJob() {
+    if (!job) return;
+    await runBusyAction('pause', async () => {
+      await pauseJobRequest(job.id);
+      setNotice('Pausing job & saving checkpoint (safe to shut down PC once paused)…');
+      setTimeout(() => { void load(); }, 350);
+    });
+  }
+
+  async function resumeJob(stage?: string) {
+    if (!job) return;
+    await runBusyAction('resume', async () => {
+      const res = await resumeJobRequest(job.id, stage);
+      setNotice(`Resuming job from stage "${res.fromStage}"…`);
     });
   }
 
@@ -207,34 +228,10 @@ export function useJobDetail(id: string | undefined) {
   }
 
   return {
-    job,
-    stages,
-    clips,
-    visibleClips,
-    transcript,
-    hermesRuns,
-    signals,
-    loading,
-    err,
-    setErr,
-    notice,
-    busyAction,
-    batchFilter,
-    setBatchFilter,
-    renderFilter,
-    setRenderFilter,
-    moreCount,
-    setMoreCount,
-    stats,
-    load,
-    updateClip,
-    rerenderClip,
-    createManualClip,
-    generateMoreClips,
-    renderClipsBatchScope,
-    retryJob,
-    rescoreClips,
-    cancelJob,
-    removeJob,
+    job, stages, clips, visibleClips, transcript, hermesRuns, signals,
+    loading, err, setErr, notice, setNotice, busyAction, batchFilter, setBatchFilter,
+    renderFilter, setRenderFilter, moreCount, setMoreCount, stats, load,
+    updateClip, rerenderClip, createManualClip, generateMoreClips,
+    renderClipsBatchScope, pauseJob, resumeJob, retryJob, rescoreClips, cancelJob, removeJob,
   };
 }

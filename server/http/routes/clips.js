@@ -168,11 +168,11 @@ export async function handleClipRoutes({ req, res, reqUrl, pathname, db, coordin
       sendJson(res, 404, { error: 'Clip not found' });
       return true;
     }
-    if (isJobActive(clip.job_id)) {
-      sendJson(res, 409, { error: 'Wait for the running job pipeline to finish (or cancel it) before rendering a clip.' });
+    const bundle = getJobBundle(db, clip.job_id);
+    if (isJobActive(clip.job_id) || bundle?.job?.status === 'paused') {
+      sendJson(res, 409, { error: 'Wait for the running/paused job pipeline to finish (or cancel it) before rendering a clip.' });
       return true;
     }
-    const bundle = getJobBundle(db, clip.job_id);
     if (!bundle?.job?.source_path || !fs.existsSync(bundle.job.source_path)) {
       sendJson(res, 400, { error: 'Original source video missing; cannot render.' });
       return true;

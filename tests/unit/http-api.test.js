@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { replaceClips, replaceTranscript, updateJob } from '../../server/db.js';
+import { createDatabase, createJobRecord, replaceClips, replaceTranscript, updateJob, updateStage } from '../../server/db.js';
+import { createRenderCoordinator } from '../../server/http/render-coordinator.js';
 import { loadSignalsOverview } from '../../server/pipeline.js';
 import { rawHttpRequest, withIsolatedApp } from '../helpers/test-env.js';
 
@@ -232,5 +234,251 @@ test('Manual clip POST, trim bounds PUT cache invalidation, and job options API'
     assert.equal(trimmed.duration_sec, 14);
     assert.equal(trimmed.render_status, 'not_rendered');
     assert.equal(fs.existsSync(fakeMp4), false);
+
+    const health = await (await fetch(`${base}/api/health`)).json();
+    assert.ok(health.resources && health.resources.cpuCount >= 1 && health.resources.renderWorkers >= 1);
+    assert.ok(Array.isArray(health.hermes?.reasoningCaps?.supportedEfforts));
+
+    const advRes = await fetch(`${base}/api/jobs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        source_type: 'url',
+        stream_url: 'https://example.com/demo-fast.mp4',
+        authorized: true,
+        preset: 'podcast',
+        reframe_mode: 'dynamic_crop',
+        hermes_reasoning: 'xhigh',
+        hermes_model: 'qwen/qwen4-35b-a3b',
+        source_quality: '720',
+      }),
+    });
+    assert.equal(advRes.status, 201);
+    const { job: advJob } = await advRes.json();
+    assert.equal(advJob.hermes_reasoning, 'xhigh');
+    assert.equal(advJob.hermes_model, 'qwen/qwen4-35b-a3b');
+    assert.equal(advJob.source_quality, '720');
+
+    for (const q of ['480', '360']) {
+      const qRes = await fetch(`${base}/api/jobs`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          source_type: 'url',
+          stream_url: `https://example.com/marathon-${q}.mp4`,
+          authorized: true,
+          source_quality: q,
+        }),
+      });
+      assert.equal(qRes.status, 201);
+      const { job: qJob } = await qRes.json();
+      assert.equal(qJob.source_quality, q);
+    }
+
+    const badQualityRes = await fetch(`${base}/api/jobs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        source_type: 'url',
+        stream_url: 'https://example.com/bad-q.mp4',
+        authorized: true,
+        source_quality: '240',
+      }),
+    });
+    assert.equal(badQualityRes.status, 400);
+
+    // Pause, resume from mid-stage checkpoint, and cancel while paused
+    updateJob(db, advJob.id, { status: 'processing', current_stage: 'transcribe' });
+    updateStage(db, advJob.id, 'ingest', { status: 'done' });
+    updateStage(db, advJob.id, 'transcribe', { status: 'running', progress: 47 });
+    const pauseRes = await fetch(`${base}/api/jobs/${advJob.id}/pause`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    assert.equal(pauseRes.status, 200);
+    const pausedBundle = await (await fetch(`${base}/api/jobs/${advJob.id}`)).json();
+    assert.equal(pausedBundle.job.status, 'paused');
+    assert.equal(pausedBundle.stages.find(s => s.key === 'transcribe').status, 'paused');
+    assert.equal(pausedBundle.stages.find(s => s.key === 'transcribe').progress, 47);
+
+    const resumeRes = await fetch(`${base}/api/jobs/${advJob.id}/resume`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    assert.equal(resumeRes.status, 200);
+    assert.equal((await resumeRes.json()).fromStage, 'transcribe');
+
+    // Pause again and test cancelling while paused
+    updateJob(db, advJob.id, { status: 'processing', current_stage: 'transcribe' });
+    updateStage(db, advJob.id, 'transcribe', { status: 'running' });
+    await fetch(`${base}/api/jobs/${advJob.id}/pause`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    const cancelPaused = await fetch(`${base}/api/jobs/${advJob.id}/cancel`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    assert.equal(cancelPaused.status, 200);
+    assert.equal((await (await fetch(`${base}/api/jobs/${advJob.id}`)).json()).job.status, 'cancelled');
+    assert.equal((await fetch(`${base}/api/jobs/${job.id}/pause`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 409);
+
+    // On-demand render-clips scope=failed, paused conflict guard, & DELETE abort cleanup
+    const rSrc = path.join(tmpRoot, 'ondemand-src.mp4');
+    fs.writeFileSync(rSrc, 'placeholder');
+    const rBundle = createJobRecord(db, {
+      source_type: 'file',
+      stream_url: '',
+      source_path: rSrc,
+      title: 'On-Demand Scope Test',
+      target_count: 6,
+    });
+    const insertedClips = replaceClips(db, rBundle.job.id, [
+      {
+        start_sec: 1, end_sec: 10, duration_sec: 9, start_label: '0:01', end_label: '0:10',
+        hook: 'Failed clip', caption: 'c', excerpt: 'e', rationale: 'r', tags: ['moment'],
+        score: 80, base_score: 80, feedback_boost: 0, render_status: 'failed', error_message: 'EPERM test',
+      },
+      {
+        start_sec: 12, end_sec: 22, duration_sec: 10, start_label: '0:12', end_label: '0:22',
+        hook: 'Unrendered clip', caption: 'c2', excerpt: 'e2', rationale: 'r2', tags: ['moment'],
+        score: 75, base_score: 75, feedback_boost: 0, render_status: 'not_rendered',
+      },
+    ]);
+    const failedClip = insertedClips[0];
+    updateJob(db, rBundle.job.id, { status: 'paused', current_stage: 'render' });
+    assert.equal((await fetch(`${base}/api/clips/${failedClip.id}/render`, { method: 'POST', body: '{}' })).status, 409);
+    assert.equal((await fetch(`${base}/api/jobs/${rBundle.job.id}/render-clips`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scope: 'failed' }),
+    })).status, 409);
+
+    updateJob(db, rBundle.job.id, { status: 'done', current_stage: 'package' });
+    const noApprovedRes = await fetch(`${base}/api/jobs/${rBundle.job.id}/render-clips`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scope: 'approved' }),
+    });
+    assert.equal(noApprovedRes.status, 200);
+    assert.equal((await noApprovedRes.json()).queued, 0);
+
+    const retryFailedRes = await fetch(`${base}/api/jobs/${rBundle.job.id}/render-clips`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scope: 'failed' }),
+    });
+    assert.equal(retryFailedRes.status, 202);
+    const retryBody = await retryFailedRes.json();
+    assert.equal(retryBody.queued, 1);
+    assert.deepEqual(retryBody.clip_ids, [failedClip.id]);
+
+    assert.equal((await fetch(`${base}/api/jobs/${rBundle.job.id}`, { method: 'DELETE' })).status, 200);
+
+    // Storage audit, reconcile (archive orphans + repair missing + ZIP export sync + source delete safety)
+    const upSrc = path.join(tmpRoot, 'uploads', 'rec-src.mp4');
+    fs.mkdirSync(path.dirname(upSrc), { recursive: true });
+    fs.writeFileSync(upSrc, 'src-video-payload');
+    const stJob1 = createJobRecord(db, { source_type: 'file', stream_url: '', source_path: upSrc, title: 'Storage Sync 1', target_count: 2 });
+    const stJob2 = createJobRecord(db, { source_type: 'file', stream_url: '', source_path: upSrc, title: 'Storage Sync 2', target_count: 2 });
+    updateJob(db, stJob1.job.id, { status: 'done', current_stage: 'package' });
+    updateJob(db, stJob2.job.id, { status: 'done', current_stage: 'package' });
+    const [okClip, missClip] = replaceClips(db, stJob1.job.id, [
+      { start_sec: 1, end_sec: 8, duration_sec: 7, start_label: '0:01', end_label: '0:08', hook: 'Rendered clip', caption: 'ok', rationale: 'r', tags: ['moment'], score: 85, render_status: 'rendered' },
+      { start_sec: 10, end_sec: 18, duration_sec: 8, start_label: '0:10', end_label: '0:18', hook: 'Ghost clip', caption: 'miss', rationale: 'r', tags: ['moment'], score: 80, render_status: 'rendered' },
+    ]);
+    const stClipsDir = path.join(tmpRoot, 'jobs', stJob1.job.id, 'clips');
+    fs.mkdirSync(stClipsDir, { recursive: true });
+    const stOkMp4 = path.join(stClipsDir, `${okClip.id}.mp4`);
+    const stMissMp4 = path.join(stClipsDir, `${missClip.id}.mp4`);
+    const stOrphanMp4 = path.join(stClipsDir, '22222222-2222-4222-8222-222222222222.mp4');
+    fs.writeFileSync(stOkMp4, 'mp4-ok-bytes');
+    fs.writeFileSync(stOrphanMp4, 'orphan-bytes');
+    db.prepare('UPDATE clips SET render_path = ? WHERE id = ?').run(stOkMp4, okClip.id);
+    db.prepare('UPDATE clips SET render_path = ? WHERE id = ?').run(stMissMp4, missClip.id);
+
+    const allStore = await (await fetch(`${base}/api/storage`)).json();
+    assert.ok(allStore.totals.orphanFiles >= 1 && allStore.totals.missingRendered >= 1);
+
+    const jobStoreRes = await fetch(`${base}/api/jobs/${stJob1.job.id}/storage`);
+    assert.equal(jobStoreRes.status, 200);
+    const jobStore = await jobStoreRes.json();
+    assert.equal(jobStore.drift.orphanMp4s.length, 1);
+    assert.equal(jobStore.drift.missingRendered.length, 1);
+
+    // Deleting a source shared by stJob2 must be skipped safely
+    const recSharedRes = await fetch(`${base}/api/jobs/${stJob1.job.id}/reconcile`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ deleteSource: true }),
+    });
+    assert.equal(recSharedRes.status, 200);
+    const recShared = await recSharedRes.json();
+    assert.equal(recShared.repaired.length, 1);
+    assert.equal(recShared.archived.length, 1);
+    assert.equal(recShared.sourceDeleted, false);
+    assert.ok(recShared.sourceDeleteSkipped);
+    assert.equal(fs.existsSync(upSrc), true);
+
+    // ZIP batch export must succeed with reconciled DB-rendered clip only (no crash on repaired missing clip)
+    const zipRes = await fetch(`${base}/api/jobs/${stJob1.job.id}/batch`);
+    assert.equal(zipRes.status, 200);
+    assert.equal(zipRes.headers.get('content-type'), 'application/zip');
+    const zipBuf = Buffer.from(await zipRes.arrayBuffer());
+    assert.ok(zipBuf.includes('01_rendered_clip.mp4'));
+    assert.equal(zipBuf.includes('ghost_clip'), false);
+    assert.equal(zipBuf.includes('22222222'), false);
+
+    // Workstream 4 HTTP E2E: approve/reject + metrics -> hermes_memory weights move -> rescore updates boosts & flips ranking
+    const [rClipA, rClipB] = replaceClips(db, stJob2.job.id, [
+      { start_sec: 1, end_sec: 10, duration_sec: 9, start_label: '0:01', end_label: '0:10', hook: 'Tutorial explanation step by step long hook text', caption: 'c', rationale: 'r', tags: ['tutorial_tip'], score: 78, base_score: 78, feedback_boost: 0, render_status: 'not_rendered' },
+      { start_sec: 15, end_sec: 25, duration_sec: 10, start_label: '0:15', end_label: '0:25', hook: 'Clutch!', caption: 'c', rationale: 'r', tags: ['clutch_play'], score: 75, base_score: 75, feedback_boost: 0, render_status: 'not_rendered' },
+    ]);
+    await fetch(`${base}/api/clips`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: rClipA.id, status: 'rejected', rejection_reason: 'Too slow' }),
+    });
+    await fetch(`${base}/api/clips`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: rClipB.id, status: 'approved' }),
+    });
+    await fetch(`${base}/api/feedback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ clip_id: rClipB.id, decision: 'metrics', views: 85000, retention_pct: 84, ctr_pct: 11, viewer_rating: 5 }),
+    });
+    const hAfter = await (await fetch(`${base}/api/hermes`)).json();
+    assert.ok(hAfter.metrics.totalFeedback >= 3);
+    assert.ok(hAfter.memory.some(m => m.tag === 'clutch_play' && m.sample_size >= 2 && m.weight > 1));
+    assert.ok(hAfter.memory.some(m => m.tag === 'tutorial_tip' && m.sample_size >= 1 && m.weight < 1));
+
+    const rescoreRes = await (await fetch(`${base}/api/jobs/${stJob2.job.id}/rescore`, { method: 'POST', body: '{}' })).json();
+    const aRescored = rescoreRes.clips.find(c => c.id === rClipA.id);
+    const bRescored = rescoreRes.clips.find(c => c.id === rClipB.id);
+    assert.ok(bRescored.feedback_boost > aRescored.feedback_boost);
+    assert.ok(bRescored.score > aRescored.score, `Expected approved clip B (${bRescored.score}) to overtake rejected clip A (${aRescored.score})`);
   });
+});
+
+test('render coordinator abortJobRenders restores queued clips without leaving rendering rows', async () => {
+  const db = createDatabase(':memory:');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clipsmith-coord-'));
+  try {
+    const srcPath = path.join(tmpDir, 'src.mp4');
+    fs.writeFileSync(srcPath, 'not-a-valid-mp4');
+    const b = createJobRecord(db, { source_type: 'file', stream_url: '', source_path: srcPath, title: 'Coord Abort Test', target_count: 6 });
+    const [c1, c2] = replaceClips(db, b.job.id, [
+      {
+        start_sec: 1, end_sec: 10, duration_sec: 9, start_label: '0:01', end_label: '0:10',
+        hook: 'Clip 1', caption: 'c1', excerpt: 'e1', rationale: 'r1', tags: ['moment'],
+        score: 80, base_score: 80, feedback_boost: 0, render_status: 'not_rendered',
+      },
+      {
+        start_sec: 12, end_sec: 22, duration_sec: 10, start_label: '0:12', end_label: '0:22',
+        hook: 'Clip 2', caption: 'c2', excerpt: 'e2', rationale: 'r2', tags: ['moment'],
+        score: 79, base_score: 79, feedback_boost: 0, render_status: 'not_rendered',
+      },
+    ]);
+    const coord = createRenderCoordinator({ db, dirs: { jobsDir: tmpDir } });
+    const batchPromise = coord.queueBackgroundClipRenders(b.job.id, [c1.id, c2.id]);
+    coord.abortJobRenders(b.job.id);
+    await batchPromise;
+    const rows = db.prepare('SELECT render_status FROM clips WHERE job_id = ?').all(b.job.id);
+    assert.ok(rows.every(r => r.render_status === 'not_rendered'));
+    assert.equal(coord.isClipRendering(c1.id), false);
+    assert.equal(coord.isClipRendering(c2.id), false);
+  } finally {
+    db.close();
+    try { fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
+  }
 });

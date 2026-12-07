@@ -1,4 +1,4 @@
-import { Film, Loader2, Plus, Sparkles } from 'lucide-react';
+import { Film, Loader2, Plus, RotateCcw, Sparkles } from 'lucide-react';
 import type { RenderFilter } from '../../hooks/useJobDetail';
 import type { Clip, Job } from '../../lib/api';
 
@@ -29,14 +29,25 @@ export function ClipFiltersToolbar({
   onRenderFilterChange: (f: RenderFilter) => void;
   stats: {
     rendered: number;
+    failed: number;
     unrendered: number;
     unrenderedApproved: number;
     batchIndices: number[];
   };
   onGenerateMore: (mode: 'fixed' | 'all_best') => void;
-  onRenderBatchScope: (scope: 'approved' | 'next_n' | 'all') => void;
+  onRenderBatchScope: (scope: 'approved' | 'next_n' | 'all' | 'failed') => void;
 }) {
-  const canAct = hasTranscript && job.status !== 'processing' && job.status !== 'queued';
+  const canAct = hasTranscript && job.status !== 'processing' && job.status !== 'queued' && job.status !== 'paused';
+  const sortedScores = clips.map(c => c.score).sort((a, b) => a - b);
+  const minSc = sortedScores[0] ?? 0;
+  const maxSc = sortedScores[sortedScores.length - 1] ?? 0;
+  const medSc = sortedScores[Math.floor(sortedScores.length / 2)] ?? 0;
+  const spread = maxSc - minSc;
+  const dur = Math.max(1, Number(job.duration_sec || 0));
+  const bucketTotal = dur > 1200 ? Math.min(12, Math.max(4, Math.round(dur / 1800))) : 4;
+  const bucketHits = new Set(
+    clips.map(c => Math.min(bucketTotal - 1, Math.max(0, Math.floor((((c.start_sec + c.end_sec) * 0.5) / dur) * bucketTotal))))
+  ).size;
 
   return (
     <>
@@ -49,10 +60,26 @@ export function ClipFiltersToolbar({
           <p className="text-xs text-[var(--color-ink-dim)] mt-1 mono">
             Top reels render upfront; preview any remaining reel from the source VOD, edit hooks, render 9:16 on demand, or generate more batches.
           </p>
+          {clips.length > 0 && (
+            <div className="text-[11px] mono text-[var(--color-ink-mute)] mt-1.5 flex flex-wrap gap-3">
+              <span>Score spread: {minSc}–{maxSc} (med {medSc}{spread <= 8 && clips.length >= 10 ? ' · compressed top band' : ''})</span>
+              <span>Timeline coverage: {bucketHits}/{bucketTotal} slices</span>
+            </div>
+          )}
         </div>
 
         {canAct && (
           <div className="flex flex-wrap items-center gap-2">
+            {stats.failed > 0 && (
+              <button
+                className="btn btn-primary text-xs"
+                disabled={busyAction?.startsWith('render-batch:')}
+                onClick={() => onRenderBatchScope('failed')}
+              >
+                {busyAction === 'render-batch:failed' ? <Loader2 size={13} className="animate-spin" /> : <RotateCcw size={13} />}
+                Retry failed ({stats.failed})
+              </button>
+            )}
             {stats.unrenderedApproved > 0 && (
               <button
                 className="btn btn-primary text-xs"

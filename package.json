@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "node scripts/dev.mjs",
+    "setup:cuda": "node -e \"const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),{execFileSync}=require('node:child_process');const py=process.platform==='win32'?'.venv\\\\Scripts\\\\python.exe':'.venv/bin/python';const uvLocal=path.join(os.homedir(),'.local','bin',process.platform==='win32'?'uv.exe':'uv');const uv=fs.existsSync(uvLocal)?uvLocal:'uv';execFileSync(uv,['pip','install','--python',py,'nvidia-cublas-cu12','nvidia-cudnn-cu12'],{stdio:'inherit'})\"",
     "dev:vite": "vite",
     "dev:server": "node server/index.js",
     "build": "tsc -b && vite build",

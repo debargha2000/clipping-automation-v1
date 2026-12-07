@@ -4,7 +4,7 @@ import { appendClips, nextBatchIndex, updateJob } from '../../db/repositories.js
 import { buildHookFromText, inferTagsFromText, scoreClipWithMemory } from '../../hermes/memory.js';
 import { buildExcerptForWindow, fmtTime } from '../../hermes/transcript.js';
 import { prepareClipSubtitles } from '../../pipeline/media.js';
-import { cancelJob, enqueueJob, isJobActive } from '../../pipeline/queue.js';
+import { cancelJob, enqueueJob, isJobActive, pauseJob } from '../../pipeline/queue.js';
 import { generateMoreClipsBatch } from '../../pipeline/stages.js';
 import { BadRequestError, ConflictError } from '../errors.js';
 import { readJsonBody, sendJson } from '../io.js';
@@ -31,12 +31,48 @@ export async function handleJobActionRoutes({ req, res, pathname, db, disableWor
     return true;
   }
 
+  const pauseMatch = pathname.match(/^\/api\/jobs\/([^/]+)\/pause$/);
+  if (pauseMatch && req.method === 'POST') {
+    const jobId = pauseMatch[1];
+    const bundle = requireJobBundle(db, jobId);
+    const result = pauseJob(db, jobId);
+    if (result.ok) {
+      sendJson(res, 200, { ok: true, where: result.where, status: 'paused' });
+      return true;
+    }
+    if (bundle.job.status === 'processing') {
+      db.prepare(`UPDATE pipeline_stages SET status = 'paused', error = NULL WHERE job_id = ? AND status = 'running'`).run(jobId);
+      updateJob(db, jobId, { status: 'paused', error_message: null });
+      sendJson(res, 200, { ok: true, where: 'stale', status: 'paused' });
+      return true;
+    }
+    throw new ConflictError('Job is not queued or running.');
+  }
+
+  const resumeMatch = pathname.match(/^\/api\/jobs\/([^/]+)\/resume$/);
+  if (resumeMatch && req.method === 'POST') {
+    const jobId = resumeMatch[1];
+    if (isJobActive(jobId)) throw new ConflictError('Job is already queued or running.');
+    const bundle = requireJobBundle(db, jobId);
+    if (!['paused', 'failed', 'cancelled'].includes(bundle.job.status)) {
+      throw new ConflictError(`Cannot resume a job with status "${bundle.job.status}".`);
+    }
+    const body = await readJsonBody(req);
+    const stageOverride = parseStageKey(body.stage);
+    const firstUnfinished = bundle.stages.find(s => s.status !== 'done')?.key;
+    const fromStage = stageOverride || firstUnfinished || bundle.job.current_stage || 'ingest';
+    updateJob(db, jobId, { status: 'queued', error_message: null, current_stage: fromStage });
+    if (!disableWorker) enqueueJob(db, jobId, { fromStage, resume: true });
+    sendJson(res, 200, { ok: true, fromStage, status: 'queued' });
+    return true;
+  }
+
   const cancelMatch = pathname.match(/^\/api\/jobs\/([^/]+)\/cancel$/);
   if (cancelMatch && req.method === 'POST') {
     const jobId = cancelMatch[1];
     requireJobBundle(db, jobId);
     const result = cancelJob(db, jobId);
-    if (!result.ok) throw new ConflictError('Job is not queued or running.');
+    if (!result.ok) throw new ConflictError('Job is not queued, running, or paused.');
     sendJson(res, 200, { ok: true, where: result.where });
     return true;
   }
@@ -66,8 +102,10 @@ export async function handleJobActionRoutes({ req, res, pathname, db, disableWor
   const manualClipMatch = pathname.match(/^\/api\/jobs\/([^/]+)\/clips$/);
   if (manualClipMatch && req.method === 'POST') {
     const jobId = manualClipMatch[1];
-    if (isJobActive(jobId)) throw new ConflictError('Wait for the running pipeline to finish before adding manual clips.');
     const bundle = requireJobBundle(db, jobId);
+    if (isJobActive(jobId) || bundle.job.status === 'paused') {
+      throw new ConflictError('Wait for the running/paused job pipeline to finish (or cancel it) before adding manual clips.');
+    }
     const dur = Number(bundle.job.duration_sec || 0);
     if (!Number.isFinite(dur) || dur <= 0) throw new BadRequestError('Job duration is not available yet.');
     const body = await readJsonBody(req);
@@ -107,10 +145,10 @@ export async function handleJobActionRoutes({ req, res, pathname, db, disableWor
   const moreClipsMatch = pathname.match(/^\/api\/jobs\/([^/]+)\/more-clips$/);
   if (moreClipsMatch && req.method === 'POST') {
     const jobId = moreClipsMatch[1];
-    if (isJobActive(jobId) || coordinator.isMoreClipsActive(jobId)) {
-      throw new ConflictError('Job is already running a discovery or pipeline task. Wait for it to finish first.');
+    const bundle = requireJobBundle(db, jobId);
+    if (isJobActive(jobId) || bundle.job.status === 'paused' || coordinator.isMoreClipsActive(jobId)) {
+      throw new ConflictError('Job is already active or paused mid-pipeline. Resume or cancel it first.');
     }
-    requireJobBundle(db, jobId);
     const { mode, count, renderTopN, minScore } = parseMoreClipsOptions(await readJsonBody(req));
 
     coordinator.addMoreClipsActive(jobId);
@@ -142,10 +180,10 @@ export async function handleJobActionRoutes({ req, res, pathname, db, disableWor
   const renderClipsMatch = pathname.match(/^\/api\/jobs\/([^/]+)\/render-clips$/);
   if (renderClipsMatch && req.method === 'POST') {
     const jobId = renderClipsMatch[1];
-    if (isJobActive(jobId)) {
-      throw new ConflictError('Wait for the running job pipeline to finish (or cancel it) before batch rendering clips.');
-    }
     const bundle = requireJobBundle(db, jobId);
+    if (isJobActive(jobId) || bundle.job.status === 'paused') {
+      throw new ConflictError('Wait for the running/paused job pipeline to finish (or cancel it) before batch rendering clips.');
+    }
     if (!bundle.job.source_path || !fs.existsSync(bundle.job.source_path)) {
       throw new BadRequestError('Original source video missing; cannot render clips.');
     }
@@ -158,6 +196,7 @@ export async function handleJobActionRoutes({ req, res, pathname, db, disableWor
     } else {
       const pending = bundle.clips.filter(c => c.render_status === 'not_rendered' || c.render_status === 'failed');
       if (scope === 'approved') targets = pending.filter(c => c.status === 'approved');
+      else if (scope === 'failed') targets = pending.filter(c => c.render_status === 'failed');
       else if (scope === 'all') targets = pending;
       else {
         const limit = Math.max(1, Math.min(200, Number(body.count) || Number(bundle.job.render_top_n) || 6));
