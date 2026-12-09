@@ -66,6 +66,20 @@ export function assertSourcePresent(bundle, message = 'Original source video mis
   return bundle.job.source_path;
 }
 
+export function parseHermesModelInput(rawModel) {
+  const clean = rawModel ? String(rawModel).trim() : null;
+  if (clean && (!/^[a-zA-Z0-9._:/~-]{1,120}$/.test(clean) || clean.startsWith('-'))) {
+    throw new BadRequestError(`Invalid hermes_model "${clean}".`);
+  }
+  return clean;
+}
+
+export function parseHermesReasoningInput(rawReasoning, fallback = getConfig().hermes.reasoning) {
+  const clean = String(rawReasoning || fallback).trim().toLowerCase();
+  if (!VALID_REASONINGS.has(clean)) throw new BadRequestError(`Invalid hermes_reasoning "${clean}".`);
+  return clean;
+}
+
 export function parseStageKey(stage) {
   if (stage !== undefined && stage !== null && stage !== '' && !STAGE_KEYS.includes(stage)) {
     throw new BadRequestError(`Invalid stage "${stage}".`);
@@ -105,11 +119,8 @@ export function parseCreateJobInput(body, dirs) {
   const reframeMode = body.reframe_mode || 'blur_fit';
   const discoveryMode = body.discovery_mode || 'fixed';
   const renderPolicy = body.render_policy || 'top_n';
-  const hermesReasoning = String(body.hermes_reasoning || getConfig().hermes.reasoning).trim().toLowerCase();
-  const hermesModelRaw = body.hermes_model ? String(body.hermes_model).trim() : null;
-  if (hermesModelRaw && (!/^[a-zA-Z0-9._:/~-]{1,120}$/.test(hermesModelRaw) || hermesModelRaw.startsWith('-'))) {
-    throw new BadRequestError(`Invalid hermes_model "${hermesModelRaw}".`);
-  }
+  const hermesReasoning = parseHermesReasoningInput(body.hermes_reasoning);
+  const hermesModelRaw = parseHermesModelInput(body.hermes_model);
   const sourceQuality = String(body.source_quality || (sourceType === 'url' ? '720' : '1080'));
   const subtitleStyle = body.subtitle_style || 'karaoke';
   const showHookBanner = body.show_hook_banner !== false;
@@ -119,7 +130,6 @@ export function parseCreateJobInput(body, dirs) {
   if (!VALID_REFRAMES.has(reframeMode)) throw new BadRequestError(`Invalid reframe_mode "${reframeMode}".`);
   if (!VALID_DISCOVERY_MODES.has(discoveryMode)) throw new BadRequestError(`Invalid discovery_mode "${discoveryMode}".`);
   if (!VALID_RENDER_POLICIES.has(renderPolicy)) throw new BadRequestError(`Invalid render_policy "${renderPolicy}".`);
-  if (!VALID_REASONINGS.has(hermesReasoning)) throw new BadRequestError(`Invalid hermes_reasoning "${hermesReasoning}".`);
   if (!VALID_SOURCE_QUALITIES.has(sourceQuality)) throw new BadRequestError(`Invalid source_quality "${sourceQuality}".`);
   if (!VALID_SUBTITLE_STYLES.has(subtitleStyle)) throw new BadRequestError(`Invalid subtitle_style "${subtitleStyle}".`);
 

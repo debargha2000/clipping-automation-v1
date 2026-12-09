@@ -38,11 +38,23 @@ export function prepareClipSubtitles(
   return clips.length;
 }
 
-export function buildVideoFilter({ isPortrait, reframeMode, escapedAss, clipDuration = 0, dynamicCropExpr = null, dualSpeaker = false, webcamBox = null }) {
+export function buildVideoFilter({
+  isPortrait,
+  reframeMode,
+  escapedAss,
+  clipDuration = 0,
+  dynamicCropExpr = null,
+  dualSpeaker = false,
+  webcamBox = null,
+  useCudaScale = false,
+}) {
   const fade = Number(clipDuration) >= 3
     ? `,fade=t=in:st=0:d=0.14,fade=t=out:st=${(Number(clipDuration) - 0.18).toFixed(2)}:d=0.18`
     : '';
   if (isPortrait) {
+    if (useCudaScale) {
+      return `scale_cuda=1080:1920:force_original_aspect_ratio=increase:interp_algo=lanczos:format=nv12,hwdownload,format=nv12,crop=1080:1920,unsharp=3:3:0.30:3:3:0.0,setsar=1${fade},ass='${escapedAss}'`;
+    }
     return `scale=1080:1920:force_original_aspect_ratio=increase:flags=lanczos,crop=1080:1920,unsharp=3:3:0.30:3:3:0.0,setsar=1${fade},ass='${escapedAss}'`;
   }
   if (reframeMode === 'dynamic_crop' && dualSpeaker) {

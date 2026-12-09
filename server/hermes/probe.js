@@ -11,6 +11,10 @@ export function getCachedHermesProbe() {
   return _cachedHermesProbe;
 }
 
+export function invalidateHermesProbe() {
+  _cachedHermesAt = 0;
+}
+
 async function runHermesProbeNow(hermes) {
   let version = null;
   let model = null;
@@ -76,7 +80,8 @@ export async function probeHermesCli({ force = false, wait = false } = {}) {
     return _cachedHermesProbe;
   }
 
-  const isFresh = _cachedHermesProbe && Date.now() - _cachedHermesAt < 5 * 60 * 1000;
+  const ttlMs = _cachedHermesProbe?.model ? 5 * 60 * 1000 : 15 * 1000;
+  const isFresh = _cachedHermesProbe && Date.now() - _cachedHermesAt < ttlMs;
   if (!force && isFresh) return _cachedHermesProbe;
 
   if (!_probePromise) {

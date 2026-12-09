@@ -4,7 +4,7 @@ import { resolveModelReasoningCaps } from './capabilities.js';
 import { chapterTargetCount, runChaptersPool } from './chapters.js';
 import { normalizeCandidates, selectClipsHeuristicFallback } from './heuristics.js';
 import { preflightHermesModel } from './preflight.js';
-import { getCachedHermesProbe } from './probe.js';
+import { getCachedHermesProbe, probeHermesCli } from './probe.js';
 import { critiqueCandidatesWithHermes } from './prompt.js';
 import { chunkTranscriptIntoChapters, computeClipWindowBounds } from './transcript.js';
 
@@ -86,7 +86,13 @@ export async function selectClipsWithHermes({
     notes: f.notes,
   }));
 
-  const effectiveModel = String(job.hermes_model || cfg.model || getCachedHermesProbe()?.model || '').trim() || null;
+  const shouldWaitForProbe = !job.hermes_model && !cfg.model && !invokePreflight && !invokeWindow;
+  const cachedProbe = getCachedHermesProbe();
+  const probeInfo = shouldWaitForProbe && !cachedProbe?.model
+    ? await probeHermesCli({ wait: true })
+    : cachedProbe;
+  const defaultModel = String(cfg.model || probeInfo?.model || '').trim() || null;
+  const effectiveModel = String(job.hermes_model || cfg.model || probeInfo?.model || '').trim() || null;
   const effectiveReasoning = String(reasoningOverride || job.hermes_reasoning || cfg.reasoning || 'medium').trim().toLowerCase();
   const modelCaps = resolveModelReasoningCaps(effectiveModel);
 
@@ -111,6 +117,7 @@ export async function selectClipsWithHermes({
   const preflight = await preflightHermesModel({
     hermes,
     model: effectiveModel,
+    defaultModel,
     reasoning: effectiveReasoning,
     onChild,
     invokePreflight,

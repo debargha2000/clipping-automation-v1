@@ -2,6 +2,7 @@ import { api, jsonRequest, postJson } from './http';
 import type {
   Clip,
   DiscoveryMode,
+  HermesReasoningLevel,
   JobBundle,
   ManualClipInput,
   RenderBatchScope,
@@ -60,8 +61,15 @@ export function renderClipsBatchRequest(jobId: string, scope: RenderBatchScope, 
   );
 }
 
-export function retryJobRequest(jobId: string, stage?: string) {
-  return postJson<{ ok: boolean; fromStage: string }>(`/api/jobs/${jobId}/retry`, { stage });
+export function retryJobRequest(
+  jobId: string,
+  stage?: string,
+  opts: { hermes_model?: string | null; hermes_reasoning?: HermesReasoningLevel } = {},
+) {
+  return postJson<{ ok: boolean; fromStage: string; hermes_model?: string | null; hermes_reasoning?: HermesReasoningLevel }>(
+    `/api/jobs/${jobId}/retry`,
+    { stage, ...opts },
+  );
 }
 
 export function rescoreJobRequest(jobId: string) {

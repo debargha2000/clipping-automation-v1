@@ -1,5 +1,6 @@
 import { withTransaction } from '../../db/connection.js';
 import { listHermesMemory, updateJob } from '../../db/repositories.js';
+import { clearPreflightCache, probeHermesCli } from '../../hermes/cli.js';
 import { scoreBatchCalibrated } from '../../hermes.js';
 import { cancelJob, enqueueJob, isJobActive, pauseJob } from '../../pipeline/queue.js';
 import { generateMoreClipsBatch } from '../../pipeline/stages.js';
@@ -8,6 +9,8 @@ import { readJsonBody, sendJson } from '../io.js';
 import {
   assertJobIdle,
   assertSourcePresent,
+  parseHermesModelInput,
+  parseHermesReasoningInput,
   parseMoreClipsOptions,
   parseStageKey,
   requireJobBundle,
@@ -26,9 +29,21 @@ export async function handleJobActionRoutes({ req, res, pathname, db, disableWor
     const stageOverride = parseStageKey(body.stage);
     const failedStage = bundle.stages.find(s => s.status === 'failed');
     const fromStage = stageOverride || failedStage?.key || bundle.job.current_stage || 'ingest';
-    updateJob(db, jobId, { status: 'queued', error_message: null, current_stage: fromStage });
+    const patch = { status: 'queued', error_message: null, current_stage: fromStage };
+    if (Object.hasOwn(body, 'hermes_model')) patch.hermes_model = parseHermesModelInput(body.hermes_model);
+    if (Object.hasOwn(body, 'hermes_reasoning')) patch.hermes_reasoning = parseHermesReasoningInput(body.hermes_reasoning);
+    updateJob(db, jobId, patch);
+    if (fromStage === 'score' || Object.hasOwn(patch, 'hermes_model')) {
+      clearPreflightCache();
+      if (!disableWorker && !patch.hermes_model) void probeHermesCli({ force: true });
+    }
     if (!disableWorker) enqueueJob(db, jobId, { fromStage });
-    sendJson(res, 200, { ok: true, fromStage });
+    sendJson(res, 200, {
+      ok: true,
+      fromStage,
+      hermes_model: Object.hasOwn(patch, 'hermes_model') ? patch.hermes_model : bundle.job.hermes_model,
+      hermes_reasoning: patch.hermes_reasoning || bundle.job.hermes_reasoning,
+    });
     return true;
   }
 

@@ -84,7 +84,9 @@ export async function executeRenderStage({ db, jobId, jobDir, act, registerChild
   }
   const failures = [];
   let firstError = null;
-  const encoderTag = plan.hw.hasNvenc ? 'NVENC' : plan.hw.hasAmf ? 'AMF' : 'CPU';
+  const encoderTag = plan.hw.hasNvenc
+    ? `NVENC/${plan.nvencProfile?.preset || 'p4'}`
+    : plan.hw.hasAmf ? 'AMF' : plan.hw.hasQsv ? 'QSV' : 'CPU';
 
   const emitRenderProgress = (force = false) => {
     const now = Date.now();

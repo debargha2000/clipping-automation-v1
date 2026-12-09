@@ -13,6 +13,8 @@ import {
   resumeJobRequest,
   retryJobRequest,
   type Clip,
+  type HermesCliInfo,
+  type HermesReasoningLevel,
   type HermesRun,
   type Job,
   type RenderFilter,
@@ -41,6 +43,7 @@ export function useJobDetail(id: string | undefined) {
   const [renderFilter, setRenderFilter] = useState<RenderFilter>('all');
   const [moreCount, setMoreCount] = useState<number>(8);
   const [untrained, setUntrained] = useState(false);
+  const [hermesCli, setHermesCli] = useState<HermesCliInfo | null>(null);
 
   const load = useCallback(async () => {
     if (!id) return;
@@ -55,7 +58,10 @@ export function useJobDetail(id: string | undefined) {
       setTranscript(data.transcript || []);
       setHermesRuns(data.hermesRuns || []);
       setSignals(data.signals ?? null);
-      if (hermes) setUntrained((hermes.metrics?.totalFeedback || 0) === 0);
+      if (hermes) {
+        setHermesCli(hermes.cli ?? null);
+        setUntrained((hermes.metrics?.totalFeedback || 0) === 0);
+      }
     } catch (e: unknown) {
       setErr(errMsg(e));
     } finally {
@@ -117,10 +123,13 @@ export function useJobDetail(id: string | undefined) {
     });
   }
 
-  async function retryJob(stage?: string) {
+  async function retryJob(
+    stage?: string,
+    opts?: { hermes_model?: string | null; hermes_reasoning?: HermesReasoningLevel },
+  ) {
     if (!job) return;
     await runBusyAction('retry', async () => {
-      const res = await retryJobRequest(job.id, stage);
+      const res = await retryJobRequest(job.id, stage, opts);
       setNotice(`Retrying pipeline from stage "${res.fromStage}"…`);
     });
   }
@@ -152,7 +161,7 @@ export function useJobDetail(id: string | undefined) {
   }
 
   return {
-    job, stages, clips, visibleClips, transcript, hermesRuns, signals,
+    job, stages, clips, visibleClips, transcript, hermesRuns, hermesCli, signals,
     loading, err, setErr, notice, setNotice, busyAction, batchFilter, setBatchFilter,
     renderFilter, setRenderFilter, moreCount, setMoreCount, stats, untrained, load,
     ...clipActions,

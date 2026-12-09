@@ -46,7 +46,7 @@ function releaseRenderSlot() {
 }
 
 export async function serializeRenderTask(fn) {
-  const plan = await computeResourcePlan({ activeJobs: Math.max(1, ACTIVE.size) });
+  const plan = await computeResourcePlan({ activeJobs: Math.max(1, ACTIVE.size), activeRenders: _activeRenderCount });
   const limit = Math.max(1, plan.renderWorkers || 1);
   if (_activeRenderCount >= limit) {
     await new Promise(resolve => _renderWaiters.push(resolve));

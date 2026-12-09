@@ -15,6 +15,7 @@ export {
   getHostMemorySnapshot,
   getSystemResourcesOverview,
   probeHardwareCapabilities,
+  selectNvencProfile,
 } from './pipeline/resources.js';
 export {
   analyzeDynamicCrop,

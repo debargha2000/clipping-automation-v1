@@ -6,6 +6,19 @@ import { readJsonSafe } from '../infra/process.js';
 export { ALL_REASONING_LEVELS, VALID_REASONING_SET };
 const DEFAULT_EFFORTS = ['low', 'medium', 'high'];
 
+export function normalizeHermesProviderName(rawProvider) {
+  const raw = String(rawProvider || '').trim();
+  if (!raw) return null;
+  if (/nous\s*portal|^nous$/i.test(raw)) return 'nous';
+  if (/nvidia/i.test(raw)) return 'nvidia';
+  if (/codex|chatgpt|openai-codex/i.test(raw)) return 'openai-codex';
+  if (/openrouter|anthropic|openai/i.test(raw)) {
+    const hit = raw.toLowerCase().match(/(openrouter|anthropic|openai)/);
+    return hit ? hit[1] : null;
+  }
+  return /^[a-z0-9-]+$/i.test(raw) ? raw.toLowerCase() : null;
+}
+
 let _catalogCache = null;
 let _catalogAt = 0;
 
@@ -20,18 +33,16 @@ function candidateHermesHomes(env = process.env) {
 
 function loadProviderAndFreeMeta(homes) {
   const providersByModel = new Map();
+  const recProvidersByModel = new Map();
   const tiersByModel = new Map();
   for (const home of homes) {
     const rec = readJsonSafe(path.join(home, 'cache', 'nous_recommended_cache.json'));
     for (const blk of Object.values(rec || {})) {
       const d = blk?.data || {};
-      for (const item of d.freeRecommendedModels || []) {
-        if (item?.modelName) tiersByModel.set(item.modelName, 'free');
-      }
-      if (d.freeRecommendedVisionModel?.modelName) tiersByModel.set(d.freeRecommendedVisionModel.modelName, 'free');
-      for (const item of d.paidRecommendedModels || []) {
-        if (item?.modelName && !tiersByModel.has(item.modelName)) tiersByModel.set(item.modelName, 'paid');
-      }
+      const mark = (id, tier) => { if (id) { if (!tiersByModel.has(id) || tier === 'free') tiersByModel.set(id, tier); recProvidersByModel.set(id, 'nous'); } };
+      for (const item of d.freeRecommendedModels || []) mark(item?.modelName, 'free');
+      mark(d.freeRecommendedVisionModel?.modelName, 'free');
+      for (const item of d.paidRecommendedModels || []) mark(item?.modelName, 'paid');
     }
     const pc = readJsonSafe(path.join(home, 'provider_models_cache.json'));
     for (const [provName, entry] of Object.entries(pc || {})) {
@@ -44,7 +55,7 @@ function loadProviderAndFreeMeta(homes) {
       }
     }
   }
-  return { providersByModel, tiersByModel };
+  return { providersByModel, recProvidersByModel, tiersByModel };
 }
 
 export function loadHermesCapabilitiesCatalog({ env = process.env, force = false } = {}) {
@@ -54,7 +65,7 @@ export function loadHermesCapabilitiesCatalog({ env = process.env, force = false
   }
 
   const homes = candidateHermesHomes(env);
-  const { providersByModel, tiersByModel } = loadProviderAndFreeMeta(homes);
+  const { providersByModel, recProvidersByModel, tiersByModel } = loadProviderAndFreeMeta(homes);
   const byModel = new Map();
   for (const home of homes) {
     const parsed = readJsonSafe(path.join(home, 'cache', 'reasoning_caps.json'));
@@ -65,7 +76,7 @@ export function loadHermesCapabilitiesCatalog({ env = process.env, force = false
       for (const [modelId, meta] of Object.entries(caps)) {
         if (!meta || typeof meta !== 'object') continue;
         const normalized = normalizeCapEntry(modelId, meta);
-        normalized.provider = providersByModel.get(modelId) || null;
+        normalized.provider = providersByModel.get(modelId) || recProvidersByModel.get(modelId) || null;
         normalized.tier = tiersByModel.get(modelId) || (/:free$/i.test(modelId) ? 'free' : 'paid');
         const prev = byModel.get(modelId);
         // Prefer entries listing explicit supported_efforts over null/unknown entries.
@@ -101,7 +112,7 @@ export function loadHermesCapabilitiesCatalog({ env = process.env, force = false
       supportedEfforts: [...DEFAULT_EFFORTS],
       hasExplicitEfforts: false,
       supportsVision: false,
-      provider: null,
+      provider: providersByModel.get(modelId) || recProvidersByModel.get(modelId) || null,
       tier: 'free',
       source: 'recommended_cache',
     });

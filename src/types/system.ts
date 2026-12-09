@@ -26,9 +26,19 @@ export type HealthInfo = {
     gpuName: string | null;
     vramTotalMb: number;
     vramFreeMb: number;
+    gpuUtilPct?: number;
+    encoderUtilPct?: number;
     hasNvenc: boolean;
     hasAmf: boolean;
     hasCudaDecode: boolean;
+    hasScaleCuda?: boolean;
+    nvencProfile?: {
+      preset: string;
+      cq: number;
+      tuneHq: boolean;
+      lookahead: number;
+      tier: string;
+    } | null;
     renderWorkers: number;
     framingWorkers: number;
     whisperWorkers: number;

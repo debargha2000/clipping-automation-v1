@@ -539,5 +539,26 @@ test('Phase 4 mutable review flip, bulk-triage, feedback import, and preview pro
     const bytes = await prevRes.arrayBuffer();
     assert.ok(bytes.byteLength > 1000, 'Expected valid MP4 preview payload');
     assert.ok(c3.id);
+
+    // 5) Retry endpoint accepts updated hermes_model / hermes_reasoning and validates invalid models
+    const badRetry = await fetch(`${base}/api/jobs/${b.job.id}/retry`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ stage: 'score', hermes_model: '-invalid-flag' }),
+    });
+    assert.equal(badRetry.status, 400);
+
+    const retryRes = await fetch(`${base}/api/jobs/${b.job.id}/retry`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ stage: 'score', hermes_model: 'nvidia/nemotron-3.5-lightning-30b-a3b', hermes_reasoning: 'high' }),
+    });
+    assert.equal(retryRes.status, 200);
+    const retryBody = await retryRes.json();
+    assert.equal(retryBody.fromStage, 'score');
+    assert.equal(retryBody.hermes_model, 'nvidia/nemotron-3.5-lightning-30b-a3b');
+    assert.equal(retryBody.hermes_reasoning, 'high');
+    const refreshedJob = db.prepare('SELECT hermes_model, hermes_reasoning, status FROM jobs WHERE id = ?').get(b.job.id);
+    assert.equal(refreshedJob.hermes_model, 'nvidia/nemotron-3.5-lightning-30b-a3b');
+    assert.equal(refreshedJob.hermes_reasoning, 'high');
+    assert.equal(refreshedJob.status, 'queued');
   });
 });

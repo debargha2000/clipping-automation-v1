@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -18,14 +19,19 @@ import {
   jobRenderPolicySummary,
   jobStatusChipClass,
   type ClipStatsSummary,
+  type HealthInfo,
+  type HermesCliInfo,
+  type HermesReasoningLevel,
   type HermesRun,
   type Job,
 } from '../../lib/api';
 import { StatusChip } from '../ui/Primitives';
+import { formatModelOptionLabel, pickClosestReasoning, resolveModelEfforts } from './new/jobFormOptions';
 
 export function JobDetailHeader({
   job,
   hermesRun,
+  hermesCli,
   hasTranscript,
   clipsCount,
   stats,
@@ -40,6 +46,7 @@ export function JobDetailHeader({
 }: {
   job: Job;
   hermesRun?: HermesRun;
+  hermesCli?: HermesCliInfo | null;
   hasTranscript: boolean;
   clipsCount: number;
   stats: ClipStatsSummary;
@@ -47,18 +54,28 @@ export function JobDetailHeader({
   busyAction: string | null;
   onPause: () => void;
   onResume: () => void;
-  onRetry: (stage?: string) => void;
+  onRetry: (stage?: string, opts?: { hermes_model?: string | null; hermes_reasoning?: HermesReasoningLevel }) => void;
   onCancel: () => void;
   onRescore: () => void;
   onRemove: () => void;
 }) {
   const locked = isJobLocked(job.status);
+  const [modelDraft, setModelDraft] = useState<{ jobId: string; val: string } | null>(null);
+  const [reasoningDraft, setReasoningDraft] = useState<{ jobId: string; val: HermesReasoningLevel } | null>(null);
+  const retryModel = modelDraft?.jobId === job.id ? modelDraft.val : (job.hermes_model || '');
+  const retryReasoning: HermesReasoningLevel = reasoningDraft?.jobId === job.id
+    ? reasoningDraft.val
+    : (job.hermes_reasoning || 'medium');
+  const healthShim = hermesCli ? ({ hermes: hermesCli } as unknown as HealthInfo) : null;
+  const { efforts } = resolveModelEfforts(healthShim, retryModel);
+  const availableModels = hermesCli?.models || [];
   const metaChips = [
     `preset · ${job.preset}`,
     `reframe · ${job.reframe_mode}`,
     jobDiscoverySummary(job),
     jobRenderPolicySummary(job),
     `captions · ${job.subtitle_style || 'karaoke'}`,
+    `model · ${job.hermes_model || hermesCli?.model || 'CLI default'}`,
     `reasoning · ${job.hermes_reasoning || 'medium'}`,
     ...(job.duration_sec ? [`${job.duration_sec.toFixed(1)}s source`] : []),
   ];
@@ -116,14 +133,46 @@ export function JobDetailHeader({
             </button>
           )}
           {!locked && hasTranscript && (
-            <button
-              className={hermesRun?.mode === 'heuristic_fallback' ? 'btn btn-primary' : 'btn btn-ghost'}
-              disabled={busyAction === 'retry'}
-              onClick={() => onRetry('score')}
-            >
-              {busyAction === 'retry' ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-              {hermesRun?.mode === 'heuristic_fallback' ? 'Retry Hermes AI selection' : 'Re-run Hermes AI'}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              {availableModels.length > 0 && (
+                <select
+                  className="inp text-xs py-1.5 px-2.5 max-w-[230px]"
+                  aria-label="Hermes model for retry"
+                  value={retryModel}
+                  onChange={e => {
+                    const nextModel = e.target.value;
+                    const nextEfforts = resolveModelEfforts(healthShim, nextModel).efforts;
+                    setModelDraft({ jobId: job.id, val: nextModel });
+                    setReasoningDraft({ jobId: job.id, val: pickClosestReasoning(nextEfforts, retryReasoning) });
+                  }}
+                >
+                  <option value="">
+                    {hermesCli?.model ? `CLI default (${hermesCli.model})` : 'CLI default model'}
+                  </option>
+                  {availableModels.map(m => (
+                    <option key={m.id} value={m.id}>{formatModelOptionLabel(m)}</option>
+                  ))}
+                </select>
+              )}
+              <select
+                className="inp text-xs py-1.5 px-2 w-[96px]"
+                aria-label="Hermes reasoning for retry"
+                value={retryReasoning}
+                onChange={e => setReasoningDraft({ jobId: job.id, val: e.target.value as HermesReasoningLevel })}
+              >
+                {efforts.map(r => (
+                  <option key={r} value={r}>{r}</option>
+                ))}
+              </select>
+              <button
+                className={hermesRun?.mode === 'heuristic_fallback' ? 'btn btn-primary' : 'btn btn-ghost'}
+                disabled={busyAction === 'retry'}
+                onClick={() => onRetry('score', { hermes_model: retryModel || null, hermes_reasoning: retryReasoning })}
+              >
+                {busyAction === 'retry' ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
+                {hermesRun?.mode === 'heuristic_fallback' ? 'Retry Hermes AI selection' : 'Re-run Hermes AI'}
+              </button>
+            </div>
           )}
           {clipsCount > 0 && (
             <button className="btn btn-ghost" disabled={busyAction === 'rescore'} onClick={onRescore}>

@@ -17,7 +17,7 @@ import { isJobActive, isJobLocked, type Clip } from '../lib/api';
 export default function JobDetail() {
   const { id } = useParams();
   const {
-    job, stages, clips, visibleClips, transcript, hermesRuns, signals,
+    job, stages, clips, visibleClips, transcript, hermesRuns, hermesCli, signals,
     loading, err, setErr, notice, setNotice, busyAction, batchFilter, setBatchFilter,
     renderFilter, setRenderFilter, moreCount, setMoreCount, stats, untrained, load,
     updateClip, updateTranscriptSegment, rerenderClip, createManualClip, generateMoreClips,
@@ -60,6 +60,7 @@ export default function JobDetail() {
       <JobDetailHeader
         job={job}
         hermesRun={hermesRuns[0]}
+        hermesCli={hermesCli}
         hasTranscript={transcript.length > 0}
         clipsCount={clips.length}
         stats={stats}

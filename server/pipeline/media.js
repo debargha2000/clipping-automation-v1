@@ -15,6 +15,7 @@ import { buildVideoFilter, prepareClipSubtitles, selectClipsToRender } from './m
 import { detectAudioPeaks, probeMedia, probeWhisperRuntime } from './probe.js';
 import { createFfmpegProgressParser } from './progress.js';
 import { verifyRenderedOutput } from './rendered-output-check.js';
+import { probeHardwareCapabilities } from './resources.js';
 import { assertClipSeekSync } from './seek-guard.js';
 
 export { buildVideoFilter, detectAudioPeaks, prepareClipSubtitles, probeMedia, probeWhisperRuntime, selectClipsToRender };
@@ -70,6 +71,8 @@ export async function renderSingleClip({
   }
   const useDualSpeaker = Boolean(!isPortrait && framing?.dualSpeaker && srcW / Math.max(1, srcH) >= 1.55);
 
+  const hw = await probeHardwareCapabilities();
+  const useCudaFilter = Boolean(isPortrait && getConfig().media.encoder !== 'cpu' && hw.hasCudaDecode && hw.hasNvenc && hw.hasScaleCuda);
   const videoFilter = buildVideoFilter({
     isPortrait,
     reframeMode,
@@ -79,7 +82,10 @@ export async function renderSingleClip({
     dualSpeaker: useDualSpeaker,
     webcamBox: framing?.webcamBox || null,
   });
-  const decodeArgs = await resolveVideoDecodeArgs();
+  const cudaFilter = useCudaFilter
+    ? buildVideoFilter({ isPortrait, reframeMode, escapedAss, clipDuration: durationSec, useCudaScale: true })
+    : null;
+  const decodeArgs = await resolveVideoDecodeArgs({ hwaccelOutputCuda: useCudaFilter });
 
   const runEncodePass = async (dArgs, vArgs, vfExpr = videoFilter, useLoudnorm = true, threads = renderThreads) => {
     const args = [
@@ -112,8 +118,9 @@ export async function renderSingleClip({
 
   let res = await withSlot(async livePlan => {
     const effThreads = livePlan?.ffmpegThreadsPerWorker || renderThreads;
-    const encArgs = await resolveVideoEncoderArgs({ renderThreads: effThreads });
-    let r = await runEncodePass(decodeArgs, encArgs, videoFilter, true, effThreads);
+    const encArgs = await resolveVideoEncoderArgs({ renderThreads: effThreads, resourcePlan: livePlan });
+    const primaryVf = cudaFilter || videoFilter;
+    let r = await runEncodePass(decodeArgs, encArgs, primaryVf, true, effThreads);
     if (!encodeNonEmpty(r) && decodeArgs.length > 0 && hasGpuEnc(encArgs)) {
       removeFileSafeSync(outputPath);
       r = await runEncodePass([], encArgs, videoFilter, true, effThreads);
@@ -143,7 +150,7 @@ export async function renderSingleClip({
     removeFileSafeSync(outputPath);
     res = await withSlot(lp => {
       const th = lp?.ffmpegThreadsPerWorker || renderThreads;
-      return Promise.resolve(buildArgs(th)).then(vArgs => runEncodePass([], vArgs, vf, useLoudnorm, th));
+      return Promise.resolve(buildArgs(th, lp)).then(vArgs => runEncodePass([], vArgs, vf, useLoudnorm, th));
     });
     return checkOutput(res);
   };
@@ -151,7 +158,7 @@ export async function renderSingleClip({
   let outputOk = await checkOutput(res);
   const encProbe = await resolveVideoEncoderArgs({ renderThreads });
   if (!outputOk && decodeArgs.length > 0 && hasGpuEnc(encProbe)) {
-    outputOk = await retryPass(th => resolveVideoEncoderArgs({ renderThreads: th }));
+    outputOk = await retryPass((th, lp) => resolveVideoEncoderArgs({ renderThreads: th, resourcePlan: lp }));
   }
   if (!outputOk && (decodeArgs.length > 0 || hasGpuEnc(encProbe))) {
     outputOk = await retryPass(resolveCpuFallbackArgs);

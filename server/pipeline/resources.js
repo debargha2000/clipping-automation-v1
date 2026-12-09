@@ -14,7 +14,8 @@ export function getHostMemorySnapshot() {
 }
 
 export async function probeHardwareCapabilities({ force = false } = {}) {
-  if (!force && _hwCache && Date.now() - _hwCache.ts < 30_000) {
+  const ttlMs = _hwCache?.data?.gpuName ? 4_000 : 30_000;
+  if (!force && _hwCache && Date.now() - _hwCache.ts < ttlMs) {
     return _hwCache.data;
   }
   if (!force && _hwPromise) return _hwPromise;
@@ -46,11 +47,13 @@ export async function probeHardwareCapabilities({ force = false } = {}) {
 
     const hwaccels = [];
     const encoders = [];
+    let hasScaleCuda = false;
     if (ffmpeg) {
       try {
-        const [ha, enc] = await Promise.all([
+        const [ha, enc, flt] = await Promise.all([
           runProcess(ffmpeg, ['-hide_banner', '-hwaccels'], { timeoutMs: 3000 }),
           runProcess(ffmpeg, ['-hide_banner', '-encoders'], { timeoutMs: 4000 }),
+          runProcess(ffmpeg, ['-hide_banner', '-filters'], { timeoutMs: 4000 }),
         ]);
         if (ha.code === 0) {
           for (const line of ha.stdout.split(/\r?\n/)) {
@@ -62,6 +65,9 @@ export async function probeHardwareCapabilities({ force = false } = {}) {
           for (const name of ['h264_nvenc', 'h264_amf', 'h264_qsv', 'h264_mf']) {
             if (enc.stdout.includes(name)) encoders.push(name);
           }
+        }
+        if (flt.code === 0) {
+          hasScaleCuda = /\bscale_cuda\b/.test(flt.stdout);
         }
       } catch {
         // Non-fatal probe error.
@@ -75,6 +81,7 @@ export async function probeHardwareCapabilities({ force = false } = {}) {
       gpuUtilPct,
       encoderUtilPct,
       hasCudaDecode: hwaccels.includes('cuda'),
+      hasScaleCuda,
       hasNvenc: encoders.includes('h264_nvenc'),
       hasAmf: encoders.includes('h264_amf'),
       hasQsv: encoders.includes('h264_qsv'),
@@ -90,11 +97,38 @@ export async function probeHardwareCapabilities({ force = false } = {}) {
   return _hwPromise;
 }
 
+export function selectNvencProfile({
+  mode = 'auto',
+  vramFreeMb = 0,
+  encoderUtilPct = 0,
+  renderWorkers = 1,
+  activeRenders = 0,
+  purpose = 'render',
+} = {}) {
+  if (purpose === 'preview') {
+    return { preset: 'p2', cq: 26, tuneHq: false, lookahead: 0, tier: 'preview' };
+  }
+  if (mode === 'eco' || encoderUtilPct >= 85 || (vramFreeMb > 0 && vramFreeMb < 700)) {
+    return { preset: 'p3', cq: 23, tuneHq: false, lookahead: 0, tier: 'fast' };
+  }
+  const hasHeadroom = encoderUtilPct < 55 && (vramFreeMb === 0 || vramFreeMb >= 1400);
+  if (mode === 'max' || (hasHeadroom && renderWorkers <= 3 && activeRenders <= 2)) {
+    return { preset: 'p4', cq: 20, tuneHq: true, lookahead: 12, tier: 'hq' };
+  }
+  return { preset: 'p4', cq: 21, tuneHq: encoderUtilPct < 70, lookahead: 0, tier: 'balanced' };
+}
+
 /**
- * Computes adaptive concurrency across CPU threads, live free RAM, and GPU VRAM.
- * Automatically scales up on idle multicore/GPU machines and throttles cleanly under RAM pressure.
+ * Computes adaptive concurrency across CPU threads, live free RAM, and GPU VRAM/utilization.
+ * Automatically scales up on idle multicore/GPU machines and throttles cleanly under RAM/GPU pressure.
  */
-export async function computeResourcePlan({ refreshGpu = false, whisperCuda = false, activeJobs = 1 } = {}) {
+export async function computeResourcePlan({
+  refreshGpu = false,
+  whisperCuda = false,
+  activeJobs = 1,
+  activeRenders = 0,
+  purpose = 'render',
+} = {}) {
   const cfg = getConfig();
   const mode = cfg.media.resourceMode || 'auto';
   const host = getHostMemorySnapshot();
@@ -122,7 +156,8 @@ export async function computeResourcePlan({ refreshGpu = false, whisperCuda = fa
     const vramWorkers = hw.vramFreeMb > 0 ? Math.max(1, Math.floor((hw.vramFreeMb - 350) / 420)) : 2;
     const ramWorkers = Math.max(1, Math.floor(usableRamMb / 380));
     const cpuWorkers = Math.max(1, Math.floor(cpuBudget / 2));
-    renderWorkers = Math.max(1, Math.min(maxRenderCap, vramWorkers, ramWorkers, cpuWorkers));
+    const encUtilCap = hw.encoderUtilPct >= 92 ? 2 : hw.encoderUtilPct >= 82 ? 3 : maxRenderCap;
+    renderWorkers = Math.max(1, Math.min(maxRenderCap, encUtilCap, vramWorkers, ramWorkers, cpuWorkers));
   } else if (useAmf) {
     const ramWorkers = Math.max(1, Math.floor(usableRamMb / 420));
     const cpuWorkers = Math.max(1, Math.floor(cpuBudget / 2));
@@ -148,6 +183,16 @@ export async function computeResourcePlan({ refreshGpu = false, whisperCuda = fa
     : (mode === 'eco' ? 1 : (usableRamMb >= 1800 && cpuBudget >= 6 ? 2 : 1));
 
   const ffmpegThreadsPerWorker = Math.max(2, Math.floor(cpuBudget / Math.max(1, renderWorkers)));
+  const nvencProfile = useNvenc
+    ? selectNvencProfile({
+        mode,
+        vramFreeMb: hw.vramFreeMb,
+        encoderUtilPct: hw.encoderUtilPct,
+        renderWorkers,
+        activeRenders,
+        purpose,
+      })
+    : null;
 
   return {
     mode,
@@ -160,6 +205,7 @@ export async function computeResourcePlan({ refreshGpu = false, whisperCuda = fa
     whisperWorkers,
     jobConcurrency,
     ffmpegThreadsPerWorker,
+    nvencProfile,
   };
 }
 
@@ -174,9 +220,13 @@ export async function getSystemResourcesOverview({ whisperCuda = false } = {}) {
     gpuName: plan.hw.gpuName,
     vramTotalMb: plan.hw.vramTotalMb,
     vramFreeMb: plan.hw.vramFreeMb,
+    gpuUtilPct: plan.hw.gpuUtilPct,
+    encoderUtilPct: plan.hw.encoderUtilPct,
     hasNvenc: plan.hw.hasNvenc,
     hasAmf: plan.hw.hasAmf,
     hasCudaDecode: plan.hw.hasCudaDecode,
+    hasScaleCuda: plan.hw.hasScaleCuda,
+    nvencProfile: plan.nvencProfile,
     renderWorkers: plan.renderWorkers,
     framingWorkers: plan.framingWorkers,
     whisperWorkers: plan.whisperWorkers,

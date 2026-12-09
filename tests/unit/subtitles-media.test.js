@@ -16,10 +16,16 @@ import {
   createFfmpegProgressParser,
   createYtdlpProgressParser,
   formatEta,
+  generateKeyframeGrid,
   parseShowinfoPts,
+  probeHardwareCapabilities,
   probeMedia,
+  probeWhisperRuntime,
   renderClipById,
   renderSingleClip,
+  resolveVideoDecodeArgs,
+  resolveVideoEncoderArgs,
+  selectNvencProfile,
   verifyMediaContinuity,
 } from '../../server/pipeline.js';
 import { buildYtdlpDownloadArgs, buildYtdlpFormat, executeIngestStage } from '../../server/pipeline/stages/ingest.js';
@@ -481,5 +487,76 @@ test('Workstream 1 EPERM repro: dual src+dest lock fallback, structured error co
     if (prevDataDir === undefined) delete process.env.CLIPSMITH_DATA_DIR;
     else process.env.CLIPSMITH_DATA_DIR = prevDataDir;
     try { fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
+  }
+});
+
+test('GPU acceleration: adaptive NVENC profiles, CUDA scale/preview args, portrait render, keyframe grid, and Whisper CUDA probe', async () => {
+  // 1) Dynamic NVENC profile selection adapts to workload and encoder pressure
+  assert.deepEqual(selectNvencProfile({ purpose: 'preview' }), { preset: 'p2', cq: 26, tuneHq: false, lookahead: 0, tier: 'preview' });
+  assert.deepEqual(selectNvencProfile({ mode: 'eco' }), { preset: 'p3', cq: 23, tuneHq: false, lookahead: 0, tier: 'fast' });
+  assert.deepEqual(selectNvencProfile({ encoderUtilPct: 90, renderWorkers: 4 }), { preset: 'p3', cq: 23, tuneHq: false, lookahead: 0, tier: 'fast' });
+  assert.deepEqual(selectNvencProfile({ mode: 'max', encoderUtilPct: 10, vramFreeMb: 3000 }), { preset: 'p4', cq: 20, tuneHq: true, lookahead: 12, tier: 'hq' });
+  assert.deepEqual(selectNvencProfile({ mode: 'auto', encoderUtilPct: 40, vramFreeMb: 3000, renderWorkers: 5 }), { preset: 'p4', cq: 21, tuneHq: true, lookahead: 0, tier: 'balanced' });
+
+  // 2) CUDA scale filter and hwOutputCuda flags behave deterministically
+  const cudaPortrait = buildVideoFilter({ isPortrait: true, reframeMode: 'dynamic_crop', escapedAss: 'a.ass', useCudaScale: true });
+  assert.ok(cudaPortrait.includes('scale_cuda=1080:1920') && cudaPortrait.includes('hwdownload,format=nv12'));
+
+  const prevEnc = process.env.CLIPSMITH_ENCODER;
+  process.env.CLIPSMITH_ENCODER = 'cpu';
+  assert.deepEqual(await resolveVideoDecodeArgs({ hwaccelOutputCuda: true }), []);
+  if (prevEnc === undefined) delete process.env.CLIPSMITH_ENCODER;
+  else process.env.CLIPSMITH_ENCODER = prevEnc;
+
+  const hw = await probeHardwareCapabilities({ force: true });
+  if (hw.hasNvenc && hw.hasCudaDecode) {
+    const decCuda = await resolveVideoDecodeArgs({ hwaccelOutputCuda: true });
+    assert.deepEqual(decCuda, ['-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda']);
+    const pvArgs = await resolveVideoEncoderArgs({ purpose: 'preview', hwOutputCuda: true });
+    assert.ok(pvArgs.includes('h264_nvenc') && !pvArgs.includes('-pix_fmt'));
+  }
+
+  // 3) Whisper CUDA probe imports audio_decode cleanly without AttributeError
+  const whisperRt = await probeWhisperRuntime({ force: true });
+  assert.equal(whisperRt.available, true, `Expected Python/Whisper runtime probe to succeed, got: ${JSON.stringify(whisperRt)}`);
+
+  // 4) Real portrait clip render (scale_cuda path on GPU hosts) + multi-seek keyframe grid
+  const { ffmpeg } = resolveBinaries();
+  assert.ok(ffmpeg);
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clipsmith-gpu-'));
+  try {
+    const portraitSrc = path.join(tmpDir, 'portrait.mp4');
+    const mk = await runProcess(ffmpeg, [
+      '-y', '-f', 'lavfi', '-i', 'testsrc2=size=720x1280:rate=25:duration=4',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:duration=4',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
+      portraitSrc,
+    ]);
+    assert.equal(mk.code, 0);
+
+    const assPath = path.join(tmpDir, 'clip.ass');
+    fs.writeFileSync(assPath, buildAssContent({
+      cues: [{ start: 0.2, end: 2.2, text: 'GPU accelerated' }],
+      hook: 'Portrait GPU',
+      clipDuration: 3,
+    }), 'utf8');
+
+    const outMp4 = path.join(tmpDir, 'portrait_out.mp4');
+    await renderSingleClip({
+      sourcePath: portraitSrc,
+      clip: { id: 'gpu-portrait', start_sec: 0, end_sec: 3 },
+      outputPath: outMp4,
+      subtitlePath: assPath,
+      videoWidth: 720,
+      videoHeight: 1280,
+      reframeMode: 'dynamic_crop',
+    });
+    assert.ok(fs.existsSync(outMp4) && fs.statSync(outMp4).size > 5000);
+
+    const gridJpg = path.join(tmpDir, 'grid.jpg');
+    const generated = await generateKeyframeGrid(portraitSrc, [0.5, 1.5, 2.5], gridJpg);
+    assert.ok(generated && fs.existsSync(gridJpg) && fs.statSync(gridJpg).size > 2000);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

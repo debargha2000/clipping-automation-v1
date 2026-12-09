@@ -17,7 +17,7 @@ export async function probeWhisperRuntime({ force = false } = {}) {
     const scriptDir = path.join(PROJECT_ROOT, 'scripts');
     _whisperProbePromise = runProcess(python, [
       '-c',
-      'import sys; sys.path.insert(0, sys.argv[1]); import transcribe; print("cuda" if transcribe._can_use_cuda() else "cpu_int8")',
+      'import sys; sys.path.insert(0, sys.argv[1]); import audio_decode; audio_decode.register_cuda_dlls(); print("cuda" if audio_decode.can_use_cuda() else "cpu_int8")',
       scriptDir,
     ])
       .then(res => {

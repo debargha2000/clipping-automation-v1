@@ -119,7 +119,7 @@ export async function runParallelWhisper({
             if (hit) {
               shardPct[sh.idx] = Math.min(99, Number(hit[1]));
               const avg = Math.round(shardPct.reduce((a, b) => a + b, 0) / workerCount);
-              onProgress?.(avg, `${avg}% across ${workerCount} CPU shards${formatRateAndEta(avg)}`);
+              onProgress?.(avg, `${avg}% across ${workerCount} shards${formatRateAndEta(avg)}`);
             }
           },
         }
@@ -131,7 +131,7 @@ export async function runParallelWhisper({
       shardPct[sh.idx] = 100;
       doneShards++;
       const avg = Math.round(shardPct.reduce((a, b) => a + b, 0) / workerCount);
-      onProgress?.(avg, `${doneShards}/${workerCount} parallel CPU shards finished (${avg}%)${formatRateAndEta(avg)}`);
+      onProgress?.(avg, `${doneShards}/${workerCount} parallel shards finished (${avg}%)${formatRateAndEta(avg)}`);
     })
   );
   checkAbort();

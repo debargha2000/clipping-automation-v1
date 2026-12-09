@@ -4,6 +4,8 @@ import { withTransaction } from '../../db/connection.js';
 import { recordClipFeedbackAndLearn } from '../../hermes/memory.js';
 import { promoteRenderedFile, removeFileDeferred, runProcess } from '../../infra/process.js';
 import { getDataDirs, resolveBinaries } from '../../paths.js';
+import { resolveCpuFallbackArgs, resolveVideoDecodeArgs, resolveVideoEncoderArgs } from '../../pipeline/framing.js';
+import { computeResourcePlan } from '../../pipeline/resources.js';
 import { BadRequestError } from '../errors.js';
 import { readJsonBody, sendJson, serveVideoFile } from '../io.js';
 import { assertSourcePresent, requireClip, requireJobBundle } from '../validators.js';
@@ -53,12 +55,21 @@ export async function handleClipPreviewAndTriageRoutes({ req, res, pathname, db 
       const start = Math.max(0, Number(clip.start_sec) || 0);
       const dur = Math.max(1, Math.min(60, (Number(clip.end_sec) || start + 5) - start));
       const tmpPreview = path.join(previewsDir, `${clip.id}.${Date.now()}.tmp.mp4`);
-      const resEnc = await runProcess(ffmpeg, [
-        '-y', '-ss', start.toFixed(2), '-i', path.resolve(srcPath), '-t', dur.toFixed(2),
-        '-vf', "scale='min(480,iw)':-2", '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '27',
-        '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '96k', '-ac', '2', '-movflags', '+faststart',
-        tmpPreview,
+      const plan = await computeResourcePlan({ purpose: 'preview' });
+      const useCudaZeroCopy = Boolean(plan.hw.hasCudaDecode && plan.hw.hasNvenc && plan.hw.hasScaleCuda);
+      const dArgs = await resolveVideoDecodeArgs({ hwaccelOutputCuda: useCudaZeroCopy });
+      const vArgs = await resolveVideoEncoderArgs({ resourcePlan: plan, purpose: 'preview', hwOutputCuda: useCudaZeroCopy });
+      const encodePreview = async (dec, enc, cudaScale) => runProcess(ffmpeg, [
+        '-y', ...dec, '-ss', start.toFixed(2), '-i', path.resolve(srcPath), '-t', dur.toFixed(2),
+        '-vf', cudaScale ? "scale_cuda='min(480,iw)':-2:format=nv12" : "scale='min(480,iw)':-2",
+        ...enc, '-c:a', 'aac', '-b:a', '96k', '-ac', '2', '-movflags', '+faststart', tmpPreview,
       ], { timeoutMs: 30_000 });
+
+      let resEnc = await encodePreview(dArgs, vArgs, useCudaZeroCopy);
+      if ((resEnc.code !== 0 || !fs.existsSync(tmpPreview) || fs.statSync(tmpPreview).size === 0) && (dArgs.length > 0 || useCudaZeroCopy)) {
+        removeFileDeferred(tmpPreview);
+        resEnc = await encodePreview([], resolveCpuFallbackArgs(2), false);
+      }
       if (resEnc.code !== 0 || !fs.existsSync(tmpPreview) || fs.statSync(tmpPreview).size === 0) {
         removeFileDeferred(tmpPreview);
         throw new BadRequestError('Could not transcode source preview for this clip.');

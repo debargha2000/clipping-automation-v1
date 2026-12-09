@@ -1,8 +1,9 @@
 import { getConfig } from '../config.js';
 import { runProcess } from '../infra/process.js';
-import { resolveModelProvider } from './capabilities.js';
+import { normalizeHermesProviderName, resolveModelProvider } from './capabilities.js';
 import { extractJsonArray } from './json-extract.js';
 import { ALLOWED_TAGS } from './memory.js';
+import { getCachedHermesProbe } from './probe.js';
 import { buildExcerptForWindow } from './transcript.js';
 
 export { extractJsonArray };
@@ -13,34 +14,38 @@ export function isHermesModelAccessError(message) {
 
 const ANSI_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
 
-function cleanHermesError(res) {
+export function cleanHermesError(res) {
   const raw = `${res.stderr || ''}\n${res.stdout || ''}`
     .replace(ANSI_RE, '')
     .split(/\r?\n/)
     .map(l => l.trim())
-    .filter(l => l && !/^session_id:\s*/i.test(l))
+    .filter(l => l && !/^(?:Session|session_id):\s*/i.test(l))
     .join(' ');
   return raw.slice(0, 360) || `hermes exited with code ${res.code}`;
 }
 
-export function buildHermesCliArgs(reasoningOverride = null, imagePath = null, modelOverride = null, providerOverride = null) {
+export function buildHermesCliArgs(reasoningOverride = null, imagePath = null, modelOverride = undefined, providerOverride = null) {
   const cfg = getConfig().hermes;
   const reasoning = String(reasoningOverride || cfg.reasoning || 'medium').trim() || 'medium';
-  const model = String(modelOverride || cfg.model || '').trim() || null;
-  const provider = String(providerOverride || cfg.provider || resolveModelProvider(model) || '').trim() || null;
+  const model = modelOverride === null
+    ? null
+    : (String(modelOverride || cfg.model || '').trim() || null);
   const args = [
     'chat',
     '--query-file', '-',
     '--oneshot',
     '-Q',
-    '--safe-mode',
-    '--source', 'tool',
-    '--max-turns', '1',
-    '--reasoning', reasoning,
   ];
+  // Hermes CLI v0.23.6+ rejects --safe-mode when -m/--model is omitted because safe-mode ignores profile defaults.
+  if (model) args.push('--safe-mode');
+  args.push('--source', 'tool', '--max-turns', '1', '--reasoning', reasoning);
   if (imagePath) args.push('--image', imagePath);
-  if (model) args.push('-m', model);
-  if (provider) args.push('--provider', provider);
+  if (model) {
+    args.push('-m', model);
+    const activeProv = normalizeHermesProviderName(getCachedHermesProbe()?.provider);
+    const provider = String(providerOverride || cfg.provider || resolveModelProvider(model) || activeProv || '').trim() || null;
+    if (provider) args.push('--provider', provider);
+  }
   return args;
 }
 

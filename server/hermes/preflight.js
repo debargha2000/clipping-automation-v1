@@ -1,7 +1,7 @@
 import { getConfig } from '../config.js';
 import { runProcess } from '../infra/process.js';
 import { resolveModelReasoningCaps } from './capabilities.js';
-import { buildHermesCliArgs, extractJsonArray, isHermesModelAccessError } from './prompt.js';
+import { buildHermesCliArgs, cleanHermesError, extractJsonArray, isHermesModelAccessError } from './prompt.js';
 
 export function classifyHermesFailure(errOrMessage) {
   const msg = String(errOrMessage?.message || errOrMessage || '').trim();
@@ -40,8 +40,10 @@ function resolveEffectivePreflightReasoning(model, requestedReasoning = 'medium'
   const caps = resolveModelReasoningCaps(model);
   const efforts = Array.isArray(caps?.supportedEfforts) ? caps.supportedEfforts : [];
   if (efforts.length === 0) return requestedReasoning || 'medium';
-  if (efforts.includes(requestedReasoning)) return requestedReasoning;
-  return efforts[0] || pickLightestReasoning(model, 'medium');
+  if (efforts.includes(requestedReasoning) && ['none', 'minimal', 'low', 'medium'].includes(requestedReasoning)) {
+    return requestedReasoning;
+  }
+  return pickLightestReasoning(model, requestedReasoning);
 }
 
 function validatePreflightClipArray(items) {
@@ -60,16 +62,16 @@ function validatePreflightClipArray(items) {
   }
 }
 
-async function runCliPreflightCheck({ hermes, model = null, reasoning = 'medium', timeoutMs = 20_000, onChild = null }) {
+async function runCliPreflightCheck({ hermes, model = null, reasoning = 'medium', timeoutMs = 45_000, onChild = null }) {
   const effectiveReasoning = resolveEffectivePreflightReasoning(model, reasoning);
   const res = await runProcess(hermes, buildHermesCliArgs(effectiveReasoning, null, model), {
-    stdinText: 'Do NOT call tools. Reply with ONLY a raw JSON array matching this schema: [{"start_sec":5,"end_sec":18,"hook":"Sample moment","caption":"Short caption","tags":["hot_take"],"rationale":"Peak climax","base_score":75}]',
+    stdinText: 'Reply with ONLY a non-empty raw JSON array containing 1 sample clip object (never return [] and do NOT call tools) using this schema: [{"start_sec":5,"end_sec":18,"hook":"Sample moment","caption":"Short caption","tags":["hot_take"],"rationale":"Peak climax","base_score":75}]',
     timeoutMs,
     onChild,
   });
-  const raw = `${res.stdout || ''}\n${res.stderr || ''}`.trim();
-  if (res.code !== 0 && (!res.stdout?.trim() || isHermesModelAccessError(raw))) {
-    throw new Error(raw.slice(0, 320) || `hermes exited with code ${res.code}`);
+  const combined = `${res.stdout || ''}\n${res.stderr || ''}`.trim();
+  if (res.code !== 0 && (!res.stdout?.trim() || isHermesModelAccessError(combined))) {
+    throw new Error(cleanHermesError(res));
   }
   validatePreflightClipArray(extractJsonArray(res.stdout));
   return { ok: true };
@@ -78,28 +80,47 @@ async function runCliPreflightCheck({ hermes, model = null, reasoning = 'medium'
 export async function preflightHermesModel({
   hermes,
   model = null,
+  defaultModel = null,
   reasoning = 'medium',
-  timeoutMs = 20_000,
+  timeoutMs = 45_000,
   onChild = null,
   invokePreflight = null,
 }) {
   const cfgTimeout = getConfig().hermes.timeoutMs;
-  const boundedMs = Math.max(5_000, Math.min(25_000, Number(timeoutMs) || (cfgTimeout > 0 ? Math.min(20_000, cfgTimeout) : 20_000)));
+  const boundedMs = Math.max(5_000, Math.min(60_000, Number(timeoutMs) || (cfgTimeout > 0 ? Math.min(45_000, cfgTimeout) : 45_000)));
   const runner = invokePreflight || (opts => runCliPreflightCheck({ ...opts, hermes, timeoutMs: boundedMs, onChild }));
   const cacheKey = `${model || '__default__'}::${reasoning || 'medium'}`;
   const cachedFailure = !invokePreflight ? FAILED_MODEL_CACHE.get(cacheKey) : null;
+  const canTryDefaultFor = (m, cls) => m != null && cls.shouldSwitchToDefault && (!defaultModel || m !== defaultModel);
   if (cachedFailure && Date.now() - cachedFailure.ts < FAILED_MODEL_TTL_MS && model != null) {
-    // Skip stale broken model quickly and try CLI default once instead of waiting 20s repeatedly.
-    try {
-      await runner({ model: null, reasoning });
-      return {
-        ok: true,
-        usedModel: null,
-        switchedFrom: model,
-        classification: cachedFailure.classification,
-        note: `Cached preflight failure [${cachedFailure.classification.label}] on "${model}" — switched directly to CLI default Hermes model.`,
-      };
-    } catch {}
+    if (canTryDefaultFor(model, cachedFailure.classification)) {
+      try {
+        await runner({ model: null, reasoning });
+        return {
+          ok: true,
+          usedModel: null,
+          switchedFrom: model,
+          classification: cachedFailure.classification,
+          note: `Cached preflight failure [${cachedFailure.classification.label}] on "${model}" — switched directly to CLI default Hermes model.`,
+        };
+      } catch (fallbackErr) {
+        const defClass = classifyHermesFailure(fallbackErr);
+        return {
+          ok: false,
+          usedModel: null,
+          switchedFrom: model,
+          classification: cachedFailure.classification,
+          note: `Cached failure [${cachedFailure.classification.label}] on "${model}"; CLI default fallback also failed [${defClass.label}] (${defClass.message.slice(0, 110)}) — falling back to multimodal heuristic scorer.`,
+        };
+      }
+    }
+    return {
+      ok: false,
+      usedModel: null,
+      switchedFrom: model,
+      classification: cachedFailure.classification,
+      note: `Cached preflight failure [${cachedFailure.classification.label}] on "${model}" (${cachedFailure.classification.message.slice(0, 120)}) — falling back to multimodal heuristic scorer.`,
+    };
   }
 
   try {
@@ -111,7 +132,7 @@ export async function preflightHermesModel({
       FAILED_MODEL_CACHE.set(cacheKey, { ts: Date.now(), classification: firstClass });
     }
     const shortErr = firstClass.message.slice(0, 140);
-    if (model != null && firstClass.shouldSwitchToDefault) {
+    if (canTryDefaultFor(model, firstClass)) {
       try {
         await runner({ model: null, reasoning });
         return {
@@ -127,8 +148,8 @@ export async function preflightHermesModel({
           ok: false,
           usedModel: null,
           switchedFrom: model,
-          classification: defClass,
-          note: `Hermes preflight failed [${defClass.label}] after fallback (${defClass.message.slice(0, 140)}) — falling back to multimodal heuristic scorer.`,
+          classification: firstClass,
+          note: `Model "${model}" preflight failed [${firstClass.label}] (${shortErr}); CLI default fallback also failed [${defClass.label}] (${defClass.message.slice(0, 110)}) — falling back to multimodal heuristic scorer.`,
         };
       }
     }
@@ -137,7 +158,7 @@ export async function preflightHermesModel({
       usedModel: null,
       switchedFrom: model,
       classification: firstClass,
-      note: `Hermes preflight failed [${firstClass.label}] (${shortErr}) — falling back to multimodal heuristic scorer.`,
+      note: `Hermes preflight${model ? ` for "${model}"` : ''} failed [${firstClass.label}] (${shortErr}) — falling back to multimodal heuristic scorer.`,
     };
   }
 }

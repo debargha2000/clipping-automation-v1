@@ -4,6 +4,7 @@ import { getConfig } from '../../config.js';
 import { runProcess } from '../../infra/process.js';
 import { resolveBinaries } from '../../paths.js';
 import { resolveVideoDecodeArgs } from '../framing.js';
+import { probeHardwareCapabilities } from '../resources.js';
 
 export function parseScdetOutput(stdout) {
   const entries = [];
@@ -38,24 +39,24 @@ export async function detectVisualActivity(videoPath, durationSec = 0, { onChild
   const { ffmpeg } = resolveBinaries();
   if (!ffmpeg || !videoPath) return [];
 
-  const decodeArgs = await resolveVideoDecodeArgs();
-  const buildArgs = dArgs => {
+  const hw = await probeHardwareCapabilities();
+  const useCudaScale = getConfig().media.encoder !== 'cpu' && hw.hasCudaDecode && hw.hasScaleCuda;
+  const decodeArgs = await resolveVideoDecodeArgs({ hwaccelOutputCuda: useCudaScale });
+  const buildArgs = (dArgs, cudaScale = false) => {
     const args = ['-nostdin', '-hide_banner', '-v', 'error', ...dArgs, '-threads', '0'];
     if (Number(durationSec) > 45) args.push('-skip_frame', 'nokey');
-    args.push(
-      '-i', path.resolve(videoPath),
-      '-an',
-      '-vf', 'fps=1,scale=160:-2,scdet=threshold=8,metadata=mode=print:file=-',
-      '-f', 'null', '-'
-    );
+    const vf = cudaScale
+      ? 'scale_cuda=160:-2:format=nv12,hwdownload,format=nv12,fps=1,scdet=threshold=8,metadata=mode=print:file=-'
+      : 'fps=1,scale=160:-2,scdet=threshold=8,metadata=mode=print:file=-';
+    args.push('-i', path.resolve(videoPath), '-an', '-vf', vf, '-f', 'null', '-');
     return args;
   };
 
   const idleTimeoutMs = getConfig().media.ffmpegIdleTimeoutMs;
   try {
-    let res = await runProcess(ffmpeg, buildArgs(decodeArgs), { onChild, idleTimeoutMs });
+    let res = await runProcess(ffmpeg, buildArgs(decodeArgs, useCudaScale), { onChild, idleTimeoutMs });
     if (decodeArgs.length > 0 && res.code !== 0 && !res.stdout) {
-      res = await runProcess(ffmpeg, buildArgs([]), { onChild, idleTimeoutMs });
+      res = await runProcess(ffmpeg, buildArgs([], false), { onChild, idleTimeoutMs });
     }
     if (res.code !== 0 && !res.stdout) return [];
     return parseScdetOutput(res.stdout);
@@ -81,17 +82,24 @@ export async function sampleVisualActivityWindows(videoPath, peakTimes = [], { w
     if (windows.length >= maxWindows) break;
   }
   const idleTimeoutMs = getConfig().media.ffmpegIdleTimeoutMs;
-  const decodeArgs = await resolveVideoDecodeArgs();
+  const hw = await probeHardwareCapabilities();
+  const useCudaScale = getConfig().media.encoder !== 'cpu' && hw.hasCudaDecode && hw.hasScaleCuda;
+  const decodeArgs = await resolveVideoDecodeArgs({ hwaccelOutputCuda: useCudaScale });
   const all = [];
   for (let i = 0; i < windows.length; i += 2) {
     const batch = windows.slice(i, i + 2);
     const settled = await Promise.all(batch.map(async w => {
-      const args = [
-        '-nostdin', '-hide_banner', '-v', 'error', ...decodeArgs, '-threads', '0',
+      const vfCuda = 'scale_cuda=160:-2:format=nv12,hwdownload,format=nv12,fps=1,scdet=threshold=8,metadata=mode=print:file=-';
+      const vfCpu = 'fps=1,scale=160:-2,scdet=threshold=8,metadata=mode=print:file=-';
+      const mkArgs = (dArgs, vf) => [
+        '-nostdin', '-hide_banner', '-v', 'error', ...dArgs, '-threads', '0',
         '-ss', String(w.start), '-t', String(w.dur), '-i', path.resolve(videoPath), '-an',
-        '-vf', 'fps=1,scale=160:-2,scdet=threshold=8,metadata=mode=print:file=-', '-f', 'null', '-',
+        '-vf', vf, '-f', 'null', '-',
       ];
-      const res = await runProcess(ffmpeg, args, { onChild, idleTimeoutMs }).catch(() => ({ code: 1, stdout: '' }));
+      let res = await runProcess(ffmpeg, mkArgs(decodeArgs, useCudaScale ? vfCuda : vfCpu), { onChild, idleTimeoutMs }).catch(() => ({ code: 1, stdout: '' }));
+      if (decodeArgs.length > 0 && res?.code !== 0 && !res?.stdout) {
+        res = await runProcess(ffmpeg, mkArgs([], vfCpu), { onChild, idleTimeoutMs }).catch(() => ({ code: 1, stdout: '' }));
+      }
       if (!res?.stdout) return [];
       return parseScdetOutput(res.stdout).map(e => ({ ...e, t: Number((e.t + w.start).toFixed(2)) }));
     }));
@@ -101,22 +109,28 @@ export async function sampleVisualActivityWindows(videoPath, peakTimes = [], { w
 }
 
 /**
- * Generates an optional 3x2 contact-sheet JPG of keyframe thumbnails for vision-enabled Hermes calls.
+ * Generates an optional 3x2 contact-sheet JPG of keyframe thumbnails using fast input seeks + hardware decode.
  */
 export async function generateKeyframeGrid(videoPath, timestamps, outJpgPath, { onChild = null } = {}) {
   const { ffmpeg } = resolveBinaries();
   if (!ffmpeg || !videoPath || !fs.existsSync(videoPath) || !timestamps?.length) return null;
-  const picks = timestamps.slice(0, 6);
-  const selectExpr = picks.map(t => `between(t\\,${Math.max(0, t - 0.5).toFixed(1)}\\,${(t + 0.5).toFixed(1)})`).join('+');
+  const picks = timestamps.slice(0, 6).map(t => Math.max(0, Number(t) || 0));
+  while (picks.length < 6) picks.push(picks.at(-1) ?? 0);
   fs.mkdirSync(path.dirname(outJpgPath), { recursive: true });
+  const decodeArgs = await resolveVideoDecodeArgs();
+  const buildSeekGridArgs = dArgs => {
+    const args = ['-nostdin', '-hide_banner', '-v', 'error', '-y'];
+    for (const t of picks) args.push(...dArgs, '-ss', t.toFixed(2), '-i', path.resolve(videoPath));
+    const fc = `${picks.map((_, i) => `[${i}:v]scale=320:-2,setsar=1[v${i}]`).join(';')};${picks.map((_, i) => `[v${i}]`).join('')}xstack=inputs=6:layout=0_0|w0_0|w0+w1_0|0_h0|w0_h0|w0+w1_h0[out]`;
+    args.push('-filter_complex', fc, '-map', '[out]', '-frames:v', '1', path.resolve(outJpgPath));
+    return args;
+  };
+  const idleTimeoutMs = getConfig().media.ffmpegIdleTimeoutMs;
   try {
-    const res = await runProcess(ffmpeg, [
-      '-nostdin', '-hide_banner', '-v', 'error', '-y',
-      '-i', path.resolve(videoPath),
-      '-vf', `fps=1,select='${selectExpr}',scale=320:-2,tile=3x2`,
-      '-frames:v', '1',
-      path.resolve(outJpgPath),
-    ], { onChild, idleTimeoutMs: getConfig().media.ffmpegIdleTimeoutMs });
+    let res = await runProcess(ffmpeg, buildSeekGridArgs(decodeArgs), { onChild, idleTimeoutMs });
+    if (res.code !== 0 && decodeArgs.length > 0) {
+      res = await runProcess(ffmpeg, buildSeekGridArgs([]), { onChild, idleTimeoutMs });
+    }
     return res.code === 0 && fs.existsSync(outJpgPath) ? outJpgPath : null;
   } catch {
     return null;

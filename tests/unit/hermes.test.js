@@ -29,6 +29,7 @@ import {
   windowsTooClose,
 } from '../../server/hermes.js';
 import { runChaptersPool } from '../../server/hermes/chapters.js';
+import { cleanHermesError } from '../../server/hermes/prompt.js';
 
 test('Feedback updates Hermes memory weights, dedupes tags, and flips clip ranking', () => {
   const db = createDatabase(':memory:');
@@ -513,4 +514,77 @@ test('Phase 1 critique chunking preserves >24 candidates and chapters prioritize
     },
   });
   assert.equal(scanSequence[0], 1200, 'Chapter with strongest unseen hotspot should be scanned before low-hotspot chapter 0');
+});
+
+test('Safe-mode omitted without -m, Nous provider inferred from recommended cache, and preflight preserves primary failure', async () => {
+  const prevModel = process.env.HERMES_MODEL;
+  const prevHome = process.env.HERMES_HOME;
+  const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'clipsmith-nous-'));
+  try {
+    fs.mkdirSync(path.join(tmpHome, 'cache'), { recursive: true });
+    fs.writeFileSync(path.join(tmpHome, 'cache', 'nous_recommended_cache.json'), JSON.stringify({
+      'https://portal.nousresearch.com': {
+        data: { freeRecommendedModels: [{ modelName: 'upstage/solar-mini-4-5:free' }] },
+      },
+    }));
+    fs.writeFileSync(path.join(tmpHome, 'provider_models_cache.json'), JSON.stringify({
+      nvidia: ['nvidia/nemotron-3.5-lightning-30b-a3b'],
+    }));
+    const cat = loadHermesCapabilitiesCatalog({ env: { HERMES_HOME: tmpHome }, force: true });
+    assert.equal(resolveModelProvider('upstage/solar-mini-4-5:free', cat), 'nous');
+    assert.equal(resolveModelProvider('nvidia/nemotron-3.5-lightning-30b-a3b', cat), 'nvidia');
+
+    process.env.HERMES_MODEL = 'custom/env-model';
+    const defaultArgs = buildHermesCliArgs('medium', null, null);
+    assert.ok(!defaultArgs.includes('--safe-mode'), 'CLI default invocation must omit --safe-mode when -m is omitted');
+    assert.ok(!defaultArgs.includes('-m'), 'Explicit null fallback must ignore HERMES_MODEL and use CLI profile default');
+
+    const explicitArgs = buildHermesCliArgs('medium', null, 'nvidia/nemotron-3.5-lightning-30b-a3b', 'nvidia');
+    assert.ok(explicitArgs.includes('--safe-mode') && explicitArgs.includes('-m'));
+    assert.equal(explicitArgs[explicitArgs.indexOf('-m') + 1], 'nvidia/nemotron-3.5-lightning-30b-a3b');
+    assert.equal(explicitArgs[explicitArgs.indexOf('--provider') + 1], 'nvidia');
+
+    // Same model == CLI default skips pointless duplicate null fallback and preserves exact failure reason.
+    const sameDefaultCalls = [];
+    const sameRes = await preflightHermesModel({
+      hermes: 'hermes',
+      model: 'stealth/tinsel-alpha',
+      defaultModel: 'stealth/tinsel-alpha',
+      reasoning: 'medium',
+      invokePreflight: async ({ model }) => {
+        sameDefaultCalls.push(model);
+        throw new Error("HTTP 404: Model 'stealth/tinsel-alpha' not found.");
+      },
+    });
+    assert.deepEqual(sameDefaultCalls, ['stealth/tinsel-alpha']);
+    assert.equal(sameRes.ok, false);
+    assert.ok(sameRes.note.includes('stealth/tinsel-alpha') && sameRes.note.includes('HTTP 404'));
+
+    // Distinct default fallback failing preserves Attempt 1 primary error rather than masking it.
+    const bothFail = await preflightHermesModel({
+      hermes: 'hermes',
+      model: 'nvidia/nemotron-3.5-lightning-30b-a3b',
+      defaultModel: 'stealth/tinsel-alpha',
+      reasoning: 'medium',
+      invokePreflight: async ({ model }) => {
+        if (model) throw new Error('Process timed out after 45s');
+        throw new Error("HTTP 404: Model 'stealth/tinsel-alpha' not found.");
+      },
+    });
+    assert.equal(bothFail.ok, false);
+    assert.ok(bothFail.note.includes('timed out after 45s') && bothFail.note.includes('HTTP 404'));
+
+    const cleaned = cleanHermesError({
+      code: 1,
+      stderr: 'Session: local-abcdef123456\nsession_id: local-abcdef123456\n',
+      stdout: '\x1b[31mModel error: HTTP 404\x1b[0m',
+    });
+    assert.equal(cleaned, 'Model error: HTTP 404');
+  } finally {
+    if (prevModel === undefined) delete process.env.HERMES_MODEL;
+    else process.env.HERMES_MODEL = prevModel;
+    if (prevHome === undefined) delete process.env.HERMES_HOME;
+    else process.env.HERMES_HOME = prevHome;
+    fs.rmSync(tmpHome, { recursive: true, force: true });
+  }
 });

@@ -1,6 +1,9 @@
 import path from 'node:path';
+import { getConfig } from '../config.js';
 import { runProcess } from '../infra/process.js';
 import { resolveBinaries } from '../paths.js';
+import { resolveVideoDecodeArgs } from './framing.js';
+import { probeHardwareCapabilities } from './resources.js';
 
 const MEDIA_QA_TIMEOUT_MS = 120_000;
 export const MEDIA_QA_DOMINANT_RATIO = 0.6;
@@ -109,17 +112,28 @@ export async function measureRenderedMediaQuality(outputPath, durationSec, { onC
     return { ...evaluateMediaQuality({ durationSec: dur, loudness, silenceSec, blackSec }), warnings };
   }
 
+  const hw = await probeHardwareCapabilities();
+  const useCudaQa = getConfig().media.encoder !== 'cpu' && hw.hasCudaDecode && hw.hasScaleCuda;
+  const qaDecode = await resolveVideoDecodeArgs({ hwaccelOutputCuda: useCudaQa });
+  const runBlackProbe = (dArgs, cudaScale) => runProcess(ffmpeg, [
+    '-nostdin', '-hide_banner', ...dArgs, '-i', path.resolve(outputPath), '-an',
+    '-vf', cudaScale
+      ? 'scale_cuda=320:-2:format=nv12,hwdownload,format=nv12,blackdetect=d=2:pic_th=0.98:pix_th=0.10'
+      : 'scale=320:-2,blackdetect=d=2:pic_th=0.98:pix_th=0.10',
+    '-f', 'null', '-',
+  ], { onChild, timeoutMs: MEDIA_QA_TIMEOUT_MS });
+
   const [audioRes, videoRes] = await Promise.all([
     runProcess(ffmpeg, [
       '-nostdin', '-hide_banner', '-i', path.resolve(outputPath), '-vn',
       '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json,silencedetect=noise=-50dB:d=2',
       '-f', 'null', '-',
     ], { onChild, timeoutMs: MEDIA_QA_TIMEOUT_MS }).catch(err => ({ _err: err })),
-    runProcess(ffmpeg, [
-      '-nostdin', '-hide_banner', '-i', path.resolve(outputPath), '-an',
-      '-vf', 'scale=320:-2,blackdetect=d=2:pic_th=0.98:pix_th=0.10',
-      '-f', 'null', '-',
-    ], { onChild, timeoutMs: MEDIA_QA_TIMEOUT_MS }).catch(err => ({ _err: err })),
+    (async () => {
+      let r = await runBlackProbe(qaDecode, useCudaQa);
+      if (qaDecode.length > 0 && r.code !== 0) r = await runBlackProbe([], false);
+      return r;
+    })().catch(err => ({ _err: err })),
   ]);
 
   if (audioRes?._err) {
