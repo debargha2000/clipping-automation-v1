@@ -53,6 +53,8 @@ export async function renderClipById(db, clipId) {
       render_path: res.finalPath,
       render_url: res.publicUrl,
       error_message: null,
+      render_check: res.renderCheck || null,
+      render_checksum: res.checksum || null,
     });
     return getClipById(db, clipId);
   } catch (err) {

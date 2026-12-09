@@ -54,21 +54,41 @@ function pipInstallRequirements(venvPy) {
   }
 }
 
+function ensureNvidiaCudaWheels(venvPy) {
+  if (process.platform !== 'win32' || process.env.WHISPER_DEVICE === 'cpu' || process.env.CLIPSMITH_SKIP_CUDA_SETUP === '1') return;
+  const nvidiaDir = path.join(root, '.venv', 'Lib', 'site-packages', 'nvidia');
+  if (fs.existsSync(path.join(nvidiaDir, 'cublas', 'bin')) && fs.existsSync(path.join(nvidiaDir, 'cudnn', 'bin'))) return;
+  try {
+    execFileSync('nvidia-smi', ['-L'], { stdio: 'ignore', timeout: 2500 });
+  } catch {
+    return;
+  }
+  try {
+    console.log('[clipsmith] NVIDIA GPU detected — installing CUDA 12 libraries for faster-whisper…');
+    execFileSync(resolveUvBin(), ['pip', 'install', '--python', venvPy, 'nvidia-cublas-cu12', 'nvidia-cudnn-cu12'], { cwd: root, stdio: 'inherit' });
+  } catch (err) {
+    console.warn(`[clipsmith] CUDA wheel install skipped (will use CPU int8): ${err?.message || err}`);
+  }
+}
+
 function ensurePythonVenv(bins) {
   const venvPy = process.platform === 'win32'
     ? path.join(root, '.venv', 'Scripts', 'python.exe')
     : path.join(root, '.venv', 'bin', 'python');
 
   if (fs.existsSync(venvPy)) {
-    if (venvHasWhisper(venvPy)) return venvPy;
-    console.log('[clipsmith] .venv exists but faster-whisper is missing — installing Python deps…');
-    pipInstallRequirements(venvPy);
+    if (!venvHasWhisper(venvPy)) {
+      console.log('[clipsmith] .venv exists but faster-whisper is missing — installing Python deps…');
+      pipInstallRequirements(venvPy);
+    }
+    ensureNvidiaCudaWheels(venvPy);
     return fs.existsSync(venvPy) ? venvPy : bins.python;
   }
 
   console.log('[clipsmith] .venv missing — bootstrapping Python 3.12 + faster-whisper via uv...');
   execFileSync(resolveUvBin(), ['venv', '.venv', '--python', '3.12'], { cwd: root, stdio: 'inherit' });
   pipInstallRequirements(venvPy);
+  ensureNvidiaCudaWheels(venvPy);
   return fs.existsSync(venvPy) ? venvPy : bins.python;
 }
 

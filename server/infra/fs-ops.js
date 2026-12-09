@@ -92,6 +92,18 @@ export function getDiskFreeBytes(targetDir) {
  * Retries transient locks on both source and destination, falls back to copy+deferred unlink,
  * and promotes to a unique versioned destination filename if the target path remains held open.
  */
+function assertCopySizeMatches(srcPath, destPath, expectedBytes = null) {
+  const srcStat = fs.statSync(srcPath);
+  const destStat = fs.statSync(destPath);
+  const expected = Number.isFinite(expectedBytes) ? expectedBytes : srcStat.size;
+  if (destStat.size !== expected) {
+    const err = new Error(`Promoted copy size mismatch: expected ${expected} bytes, got ${destStat.size} bytes`);
+    err.code = 'ERR_COPY_SIZE_MISMATCH';
+    throw err;
+  }
+  return destStat;
+}
+
 export async function promoteRenderedFile(src, dest, { attempts = 8, retryDelayBaseMs = 100, onPromoted = null } = {}) {
   let attemptsUsed = 0;
   const lockCodes = new Set();
@@ -116,7 +128,9 @@ export async function promoteRenderedFile(src, dest, { attempts = 8, retryDelayB
   for (let i = 0; i < Math.min(4, attempts); i++) {
     attemptsUsed++;
     try {
+      const expectedBytes = fs.statSync(src).size;
       await fs.promises.copyFile(src, dest);
+      assertCopySizeMatches(src, dest, expectedBytes);
       void removeFileDeferred(src, { attempts: 6, delayBaseMs: retryDelayBaseMs });
       onPromoted?.({ finalPath: dest, attemptsUsed, strategy: 'copy', lockCodes: [...lockCodes] });
       return dest;
@@ -142,7 +156,9 @@ export async function promoteRenderedFile(src, dest, { attempts = 8, retryDelayB
       if (isTransientFsLock(err)) {
         try {
           attemptsUsed++;
+          const expectedBytes = fs.statSync(src).size;
           await fs.promises.copyFile(src, altDest);
+          assertCopySizeMatches(src, altDest, expectedBytes);
           void removeFileDeferred(src, { attempts: 6, delayBaseMs: retryDelayBaseMs });
           onPromoted?.({ finalPath: altDest, attemptsUsed, strategy: 'versioned-copy', lockCodes: [...lockCodes] });
           return altDest;

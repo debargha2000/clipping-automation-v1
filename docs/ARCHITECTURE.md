@@ -17,7 +17,7 @@ ClipSmith follows a layered, single-responsibility modular architecture built fo
 | `server/db.js` *(barrel)* | Backwards-compatible SQLite facade over `server/db/{connection,schema,constants,serializers,repositories}.js` and `repos/{jobs,clips,hermes}.js`. |
 | `server/hermes.js` *(barrel)* | Facade over `server/hermes/{capabilities,memory,transcript,word-snap,heuristics,probe,preflight,calibration,json-extract,prompt,chapters,select,cli}.js`. |
 | `server/pipeline.js` *(barrel)* | Facade over `server/pipeline/{queue,resources,framing,media,probe,progress,reconcile,reconcile-fs,seek-guard,signals.js,stages.js}` (`signals/*` & `stages/*`, including `stages/{score,render-clip}.js`). |
-| `scripts/` | Python workers for multi-threaded Faster-Whisper (`transcribe.py`) and PyAV/NumPy dynamic subject framing (`analyze_framing.py`). |
+| `scripts/` | Python workers for multi-threaded Faster-Whisper (`transcribe.py`) and PyAV/NumPy dynamic subject framing (`analyze_framing.py`); backup/restore CLIs (`backup-data.mjs`, `restore-data.mjs`) over `server/infra/backup.js`; empirical benchmark harness (`benchmark.mjs`) over `server/infra/benchmark-metrics.js`. |
 | `server/http/` | HTTP constants, typed errors (`errors.js`), input validators (`validators.js`), origin/token security (`security.js`), streaming/static I/O (`io.js`), interactive render coordinator, and domain routers (`routes/{jobs*,clips,storage,system}.js`). |
 
 ### Frontend (`src/`)

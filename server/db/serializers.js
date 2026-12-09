@@ -22,6 +22,7 @@ export function serializeJob(row) {
     source_quality: row.source_quality || '1080',
     subtitle_style: row.subtitle_style || 'karaoke',
     show_hook_banner: row.show_hook_banner == null ? true : Boolean(row.show_hook_banner),
+    auto_delete_source: Boolean(row.auto_delete_source),
   };
 }
 
@@ -45,6 +46,8 @@ export function serializeClip(row) {
     duration_sec: Number(row.duration_sec),
     start_sec: Number(row.start_sec),
     end_sec: Number(row.end_sec),
+    render_check: parseJson(row.render_check_json, null),
+    render_checksum: row.render_checksum || null,
   };
 }
 

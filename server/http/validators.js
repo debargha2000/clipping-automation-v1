@@ -1,10 +1,18 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { getConfig } from '../config.js';
+import { COUNT_LIMITS } from '../db/constants.js';
 import { getClipById, getJobBundle } from '../db/repositories.js';
 import { canonicalizeStreamUrl } from '../infra/fs-cache.js';
 import { isPathInside } from '../infra/fs-ops.js';
 import { isJobActive } from '../pipeline/queue.js';
+import {
+  parseBoundedInteger,
+  parseHookInput,
+  parseManualClipWindow,
+  parseMoreClipsOptions,
+  parseTranscriptSegmentEdit,
+} from './clip-validators.js';
 import {
   STAGE_KEYS,
   UUID_RE,
@@ -17,6 +25,14 @@ import {
   VALID_SUBTITLE_STYLES,
 } from './constants.js';
 import { BadRequestError, ConflictError, NotFoundError } from './errors.js';
+
+export {
+  parseBoundedInteger,
+  parseHookInput,
+  parseManualClipWindow,
+  parseMoreClipsOptions,
+  parseTranscriptSegmentEdit,
+};
 
 export function requireUuid(id, message = 'A valid id is required') {
   if (!id || !UUID_RE.test(String(id))) throw new BadRequestError(message);
@@ -38,7 +54,7 @@ export function requireClip(db, clipId) {
 export function assertJobIdle(job, message = 'Wait for the active/paused job pipeline to finish (or cancel it) first.') {
   const jobId = typeof job === 'string' ? job : job?.id;
   const status = typeof job === 'string' ? null : job?.status;
-  if (isJobActive(jobId) || status === 'paused') {
+  if (isJobActive(jobId) || status === 'paused' || status === 'processing' || status === 'queued') {
     throw new ConflictError(message);
   }
 }
@@ -94,9 +110,10 @@ export function parseCreateJobInput(body, dirs) {
   if (hermesModelRaw && (!/^[a-zA-Z0-9._:/~-]{1,120}$/.test(hermesModelRaw) || hermesModelRaw.startsWith('-'))) {
     throw new BadRequestError(`Invalid hermes_model "${hermesModelRaw}".`);
   }
-  const sourceQuality = String(body.source_quality || '1080');
+  const sourceQuality = String(body.source_quality || (sourceType === 'url' ? '720' : '1080'));
   const subtitleStyle = body.subtitle_style || 'karaoke';
   const showHookBanner = body.show_hook_banner !== false;
+  const autoDeleteSource = body.auto_delete_source === true;
 
   if (!VALID_PRESETS.has(preset)) throw new BadRequestError(`Invalid preset "${preset}".`);
   if (!VALID_REFRAMES.has(reframeMode)) throw new BadRequestError(`Invalid reframe_mode "${reframeMode}".`);
@@ -106,11 +123,24 @@ export function parseCreateJobInput(body, dirs) {
   if (!VALID_SOURCE_QUALITIES.has(sourceQuality)) throw new BadRequestError(`Invalid source_quality "${sourceQuality}".`);
   if (!VALID_SUBTITLE_STYLES.has(subtitleStyle)) throw new BadRequestError(`Invalid subtitle_style "${subtitleStyle}".`);
 
-  const parsedTopN = body.render_top_n == null ? 6 : Number(body.render_top_n);
-  const renderTopN = Number.isFinite(parsedTopN) ? Math.max(0, Math.min(200, Math.round(parsedTopN))) : 6;
-  const parsedMinScore = body.min_score == null ? 55 : Number(body.min_score);
-  const minScore = Number.isFinite(parsedMinScore) ? Math.max(0, Math.min(95, Math.round(parsedMinScore))) : 55;
-  const targetCount = Math.max(1, Math.min(200, Number(body.target_count) || 4));
+  const renderTopN = parseBoundedInteger(body.render_top_n, {
+    field: 'render_top_n',
+    min: COUNT_LIMITS.RENDER_TOP_N_MIN,
+    max: COUNT_LIMITS.RENDER_TOP_N_MAX,
+    fallback: 6,
+  });
+  const minScore = parseBoundedInteger(body.min_score, {
+    field: 'min_score',
+    min: COUNT_LIMITS.MIN_SCORE_MIN,
+    max: COUNT_LIMITS.MIN_SCORE_MAX,
+    fallback: 55,
+  });
+  const targetCount = parseBoundedInteger(body.target_count, {
+    field: 'target_count',
+    min: COUNT_LIMITS.TARGET_COUNT_MIN,
+    max: COUNT_LIMITS.TARGET_COUNT_MAX,
+    fallback: COUNT_LIMITS.TARGET_COUNT_DEFAULT,
+  });
   const sourceKey = sourceType === 'url' ? canonicalizeStreamUrl(streamUrl) : null;
 
   return {
@@ -130,40 +160,7 @@ export function parseCreateJobInput(body, dirs) {
     source_quality: sourceQuality,
     subtitle_style: subtitleStyle,
     show_hook_banner: showHookBanner,
+    auto_delete_source: autoDeleteSource,
     target_count: targetCount,
-  };
-}
-
-export function parseManualClipWindow(body, dur) {
-  let startSec;
-  let endSec;
-  if (body.peak_sec != null && body.start_sec == null) {
-    const peak = Number(body.peak_sec);
-    if (!Number.isFinite(peak) || peak < 0 || peak > dur) {
-      throw new BadRequestError('peak_sec must fall within source duration.');
-    }
-    startSec = Math.max(0, peak - 12);
-    endSec = Math.min(dur, Math.max(startSec + Math.min(dur, 18), peak + 8));
-  } else {
-    startSec = Number(body.start_sec);
-    endSec = Number(body.end_sec);
-  }
-  const minClip = Math.min(dur, 2);
-  if (!Number.isFinite(startSec) || !Number.isFinite(endSec) || startSec < 0 ||
-      endSec > dur + 0.25 || (endSec - startSec) < minClip || (endSec - startSec) > 60) {
-    throw new BadRequestError(`Clip window [${startSec}, ${endSec}] must be 2s..60s within [0, ${dur.toFixed(1)}s].`);
-  }
-  return {
-    start: Number(startSec.toFixed(2)),
-    end: Number(Math.min(dur, endSec).toFixed(2)),
-  };
-}
-
-export function parseMoreClipsOptions(body) {
-  return {
-    mode: body.mode === 'all_best' ? 'all_best' : 'fixed',
-    count: Math.max(1, Math.min(200, Number(body.count) || 8)),
-    renderTopN: Math.max(0, Math.min(50, Number(body.render_top_n) || 0)),
-    minScore: body.min_score != null ? Math.max(0, Math.min(95, Number(body.min_score))) : null,
   };
 }

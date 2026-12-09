@@ -29,10 +29,41 @@ function pickLightestReasoning(model, fallback = 'medium') {
   return efforts[0] || fallback;
 }
 
-async function runCliPreflightCheck({ hermes, model = null, timeoutMs = 15_000, onChild = null }) {
-  const lightReasoning = pickLightestReasoning(model, 'low');
-  const res = await runProcess(hermes, buildHermesCliArgs(lightReasoning, null, model), {
-    stdinText: 'Reply with ONLY the raw JSON array [{"ok":true}] and nothing else.',
+const FAILED_MODEL_TTL_MS = 5 * 60_000;
+const FAILED_MODEL_CACHE = new Map();
+
+export function clearPreflightCache() {
+  FAILED_MODEL_CACHE.clear();
+}
+
+function resolveEffectivePreflightReasoning(model, requestedReasoning = 'medium') {
+  const caps = resolveModelReasoningCaps(model);
+  const efforts = Array.isArray(caps?.supportedEfforts) ? caps.supportedEfforts : [];
+  if (efforts.length === 0) return requestedReasoning || 'medium';
+  if (efforts.includes(requestedReasoning)) return requestedReasoning;
+  return efforts[0] || pickLightestReasoning(model, 'medium');
+}
+
+function validatePreflightClipArray(items) {
+  if (!Array.isArray(items) || items.length === 0) {
+    throw new Error('Hermes response did not contain a valid JSON array of clips');
+  }
+  const first = items[0];
+  if (
+    !first ||
+    !Number.isFinite(Number(first.start_sec)) ||
+    !Number.isFinite(Number(first.end_sec)) ||
+    typeof first.hook !== 'string' ||
+    !first.hook.trim()
+  ) {
+    throw new Error('Hermes response did not contain a valid JSON array of clips');
+  }
+}
+
+async function runCliPreflightCheck({ hermes, model = null, reasoning = 'medium', timeoutMs = 20_000, onChild = null }) {
+  const effectiveReasoning = resolveEffectivePreflightReasoning(model, reasoning);
+  const res = await runProcess(hermes, buildHermesCliArgs(effectiveReasoning, null, model), {
+    stdinText: 'Do NOT call tools. Reply with ONLY a raw JSON array matching this schema: [{"start_sec":5,"end_sec":18,"hook":"Sample moment","caption":"Short caption","tags":["hot_take"],"rationale":"Peak climax","base_score":75}]',
     timeoutMs,
     onChild,
   });
@@ -40,7 +71,7 @@ async function runCliPreflightCheck({ hermes, model = null, timeoutMs = 15_000, 
   if (res.code !== 0 && (!res.stdout?.trim() || isHermesModelAccessError(raw))) {
     throw new Error(raw.slice(0, 320) || `hermes exited with code ${res.code}`);
   }
-  extractJsonArray(res.stdout);
+  validatePreflightClipArray(extractJsonArray(res.stdout));
   return { ok: true };
 }
 
@@ -48,19 +79,37 @@ export async function preflightHermesModel({
   hermes,
   model = null,
   reasoning = 'medium',
-  timeoutMs = 15_000,
+  timeoutMs = 20_000,
   onChild = null,
   invokePreflight = null,
 }) {
   const cfgTimeout = getConfig().hermes.timeoutMs;
-  const boundedMs = Math.max(5_000, Math.min(25_000, Number(timeoutMs) || (cfgTimeout > 0 ? Math.min(20_000, cfgTimeout) : 15_000)));
+  const boundedMs = Math.max(5_000, Math.min(25_000, Number(timeoutMs) || (cfgTimeout > 0 ? Math.min(20_000, cfgTimeout) : 20_000)));
   const runner = invokePreflight || (opts => runCliPreflightCheck({ ...opts, hermes, timeoutMs: boundedMs, onChild }));
+  const cacheKey = `${model || '__default__'}::${reasoning || 'medium'}`;
+  const cachedFailure = !invokePreflight ? FAILED_MODEL_CACHE.get(cacheKey) : null;
+  if (cachedFailure && Date.now() - cachedFailure.ts < FAILED_MODEL_TTL_MS && model != null) {
+    // Skip stale broken model quickly and try CLI default once instead of waiting 20s repeatedly.
+    try {
+      await runner({ model: null, reasoning });
+      return {
+        ok: true,
+        usedModel: null,
+        switchedFrom: model,
+        classification: cachedFailure.classification,
+        note: `Cached preflight failure [${cachedFailure.classification.label}] on "${model}" — switched directly to CLI default Hermes model.`,
+      };
+    } catch {}
+  }
 
   try {
     await runner({ model, reasoning });
     return { ok: true, usedModel: model, switchedFrom: null, classification: null, note: null };
   } catch (err) {
     const firstClass = classifyHermesFailure(err);
+    if (!invokePreflight && model != null) {
+      FAILED_MODEL_CACHE.set(cacheKey, { ts: Date.now(), classification: firstClass });
+    }
     const shortErr = firstClass.message.slice(0, 140);
     if (model != null && firstClass.shouldSwitchToDefault) {
       try {

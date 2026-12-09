@@ -1,4 +1,4 @@
-import type { Clip, Job } from '../types/domain';
+import type { Clip, Job, TranscriptSegment } from '../types/domain';
 
 export type ToneKind = 'accent' | 'warn' | 'info' | 'cyan' | 'danger' | 'neutral';
 
@@ -81,6 +81,27 @@ export function formatElapsedMs(ms: number): string {
 
 export function formatDateTime(iso: string): string {
   return new Date(iso).toLocaleString();
+}
+
+export const LOW_CONFIDENCE_THRESHOLD = 0.6;
+
+export function isLowConfidenceWord(word: TranscriptSegment['words'][number] | undefined): boolean {
+  const probability = Number(word?.probability);
+  return Number.isFinite(probability) && probability < LOW_CONFIDENCE_THRESHOLD;
+}
+
+export function summarizeWordConfidence(
+  segments: TranscriptSegment[] | undefined,
+): { mean: number; counted: number; lowCount: number } | null {
+  const words = (segments || []).flatMap(seg => seg.words || []);
+  const scored = words.filter(w => Number.isFinite(Number(w.probability)));
+  if (scored.length === 0) return null;
+  const total = scored.reduce((sum, w) => sum + Number(w.probability), 0);
+  return {
+    mean: total / scored.length,
+    counted: scored.length,
+    lowCount: scored.filter(isLowConfidenceWord).length,
+  };
 }
 
 export function jobDiscoverySummary(job: Job): string {

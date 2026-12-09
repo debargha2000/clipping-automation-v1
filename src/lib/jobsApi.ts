@@ -19,8 +19,27 @@ export function updateClipRequest(clipId: string, patch: Record<string, unknown>
   return jsonRequest<Clip & { learningUpdates?: number }>('/api/clips', 'PUT', { id: clipId, ...patch });
 }
 
+export function bulkTriageClipsRequest(
+  jobId: string,
+  action: 'approve_top_n' | 'reject_below',
+  opts: { count?: number; min_score?: number } = {},
+) {
+  return postJson<{ ok: boolean; changed: number; status: string; learningUpdates: number }>(
+    '/api/clips/bulk-triage',
+    { job_id: jobId, action, ...opts },
+  );
+}
+
 export function renderClipRequest(clipId: string) {
   return postJson(`/api/clips/${clipId}/render`);
+}
+
+export function updateTranscriptSegmentRequest(jobId: string, segmentId: string, text: string) {
+  return jsonRequest<{ ok: boolean; segment: import('../types/domain').TranscriptSegment; invalidatedClipIds: string[] }>(
+    `/api/jobs/${jobId}/transcript/${segmentId}`,
+    'PUT',
+    { text },
+  );
 }
 
 export function createManualClipRequest(jobId: string, input: ManualClipInput) {

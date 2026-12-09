@@ -36,6 +36,7 @@ export type Job = {
   source_quality?: SourceQuality;
   subtitle_style?: SubtitleStyle;
   show_hook_banner?: boolean;
+  auto_delete_source?: boolean;
   status: JobStatus;
   current_stage: string;
   error_message: string | null;
@@ -97,6 +98,26 @@ export type Clip = {
   render_status: ClipRenderStatus;
   render_path: string | null;
   render_url: string | null;
+  render_check?: {
+    verifiedAt?: string;
+    width?: number;
+    height?: number;
+    durationSec?: number;
+    expectedDurationSec?: number | null;
+    hasAudio?: boolean;
+    syncChecked?: boolean;
+    checksum?: string | null;
+    bytes?: number;
+    loudnessI?: number | null;
+    loudnessTp?: number | null;
+    loudnessLra?: number | null;
+    silenceSec?: number | null;
+    silenceRatio?: number | null;
+    blackSec?: number | null;
+    blackRatio?: number | null;
+    qualityWarnings?: string[];
+  } | null;
+  render_checksum?: string | null;
   subtitle_path: string | null;
   error_message: string | null;
 };

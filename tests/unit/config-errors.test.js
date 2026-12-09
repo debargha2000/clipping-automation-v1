@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
 import { getConfig } from '../../server/config.js';
+import { PROJECT_ROOT } from '../../server/paths.js';
 import {
   BadRequestError,
   ConflictError,
@@ -29,6 +32,11 @@ test('getConfig validates ranges and applies safe defaults', () => {
   const fallbackCfg = getConfig({ PORT: '999999', HERMES_REASONING: 'invalid' });
   assert.equal(fallbackCfg.server.port, 3001);
   assert.equal(fallbackCfg.hermes.reasoning, 'medium');
+  assert.equal(fallbackCfg.server.archiveRetentionDays, 14);
+  assert.equal(fallbackCfg.server.tempRetentionHours, 24);
+  const optOutCfg = getConfig({ CLIPSMITH_ARCHIVE_RETENTION_DAYS: '0', CLIPSMITH_TEMP_RETENTION_HOURS: '0' });
+  assert.equal(optOutCfg.server.archiveRetentionDays, 0);
+  assert.equal(optOutCfg.server.tempRetentionHours, 0);
 });
 
 test('Typed HttpError classes expose status codes and codes', () => {
@@ -59,4 +67,22 @@ test('All Hermes reasoning levels validate cleanly and adaptive resource planner
   const summary = await getSystemResourcesOverview();
   assert.equal(summary.cpuCount, plan.cpuCount);
   assert.ok(summary.renderWorkers >= 1);
+});
+
+test('all source modules in server, src, and scripts stay at or under 250 lines', () => {
+  const roots = ['server', 'src', 'scripts'];
+  const exts = new Set(['.js', '.mjs', '.ts', '.tsx', '.py']);
+  const oversized = [];
+  const walk = dir => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (exts.has(path.extname(entry.name))) {
+        const lines = fs.readFileSync(full, 'utf8').split(/\r?\n/).length;
+        if (lines > 250) oversized.push(`${path.relative(PROJECT_ROOT, full)} (${lines})`);
+      }
+    }
+  };
+  for (const r of roots) walk(path.join(PROJECT_ROOT, r));
+  assert.deepEqual(oversized, [], `Modules exceeding 250 lines: ${oversized.join(', ')}`);
 });

@@ -418,9 +418,99 @@ test('Workstream 5 repro: long-VOD all_best caps first batch <=48, stratifies ti
     });
     assert.ok(ab.calibrated.spread >= ab.current.spread, 'Calibrated scoring should reduce high-end compression');
     assert.ok(ab.current.bucketCoverage > 0 && ab.rows.length === fastRes.clips.length);
+
+    // Phase 1 regression assertions:
+    // 1) Live normalizeCandidates applies calibrated stretch (spread >= 15) on tight high-score clusters.
+    const compressedBatch = normalizeCandidates({
+      rawCandidates: Array.from({ length: 12 }, (_, idx) => ({
+        start_sec: idx * 120 + 10,
+        end_sec: idx * 120 + 28,
+        hook: `Highlight number ${idx + 1}`,
+        tags: ['clutch_play'],
+        base_score: 86 + (idx % 9),
+      })),
+      durationSec: 2000,
+      targetCount: 12,
+      segments: [],
+      memory,
+      preset: 'gaming',
+    });
+    const scores = compressedBatch.map(c => c.score);
+    assert.ok(Math.max(...scores) - Math.min(...scores) >= 15, `Expected spread >= 15, got ${Math.min(...scores)}..${Math.max(...scores)}`);
   } finally {
     if (prevHermesMode === undefined) delete process.env.HERMES_MODE;
     else process.env.HERMES_MODE = prevHermesMode;
     db.close();
   }
+});
+
+test('Phase 1 critique chunking preserves >24 candidates and chapters prioritize hotspot density on more-clips', async () => {
+  const { critiqueCandidatesWithHermes } = await import('../../server/hermes/prompt.js');
+  const candidates = Array.from({ length: 30 }, (_, i) => ({
+    start_sec: i * 40,
+    end_sec: i * 40 + 20,
+    hook: `Hook ${i}`,
+    base_score: 80,
+    tags: ['clutch_play'],
+    thumbnail_concept: `Thumb ${i}`,
+    excerpt: 'wow',
+    rationale: 'good',
+  }));
+  const chunkSizes = [];
+  const res = await critiqueCandidatesWithHermes({
+    hermes: 'hermes',
+    candidates,
+    durationSec: 1200,
+    preset: 'gaming',
+    discoveryMode: 'all_best',
+    reasoning: 'high',
+    model: null,
+    invokeCli: async ({ chunk }) => {
+      chunkSizes.push(chunk.length);
+      return { code: 0, stdout: JSON.stringify(chunk), stderr: '' };
+    },
+  });
+  assert.deepEqual(chunkSizes, [24, 6]);
+  assert.equal(res.parsed.length, 30);
+  assert.equal(res.parsed[29].thumbnail_concept, 'Thumb 29');
+
+  const scanSequence = [];
+  const chs = [
+    { index: 0, startSec: 0, endSec: 600, segments: [{ start_sec: 10, end_sec: 20, text: 'ch0' }] },
+    { index: 1, startSec: 600, endSec: 1200, segments: [{ start_sec: 610, end_sec: 620, text: 'ch1' }] },
+    { index: 2, startSec: 1200, endSec: 1800, segments: [{ start_sec: 1210, end_sec: 1220, text: 'ch2' }] },
+  ];
+  await runChaptersPool({
+    chaptersToScan: chs,
+    targetCount: 2,
+    isAllBest: false,
+    excludedIntervals: [{ start_sec: 5, end_sec: 25 }],
+    cfg: { concurrency: 1, vision: false },
+    hermes: 'hermes',
+    dur: 1800,
+    job: { id: 'hotspot-order', preset: 'gaming' },
+    discoveryMode: 'fixed',
+    minLen: 8,
+    maxLen: 40,
+    memorySummary: [],
+    feedbackNotes: [],
+    audioPeaks: [],
+    segments: [],
+    multimodalProfile: {
+      hotspots: [
+        { peak_sec: 15, peak_score: 90 },
+        { peak_sec: 1250, peak_score: 92 },
+        { peak_sec: 650, peak_score: 65 },
+      ],
+    },
+    effectiveReasoning: 'medium',
+    effectiveModel: null,
+    normalize: x => x,
+    buildChapterFallback: () => [],
+    invokeWindow: async ({ windowStartSec }) => {
+      scanSequence.push(windowStartSec);
+      return { parsed: [{ start_sec: windowStartSec + 10, end_sec: windowStartSec + 25, hook: 'H' }], rawResponse: '[]' };
+    },
+  });
+  assert.equal(scanSequence[0], 1200, 'Chapter with strongest unseen hotspot should be scanned before low-hotspot chapter 0');
 });

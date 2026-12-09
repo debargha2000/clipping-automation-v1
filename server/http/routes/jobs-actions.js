@@ -1,8 +1,6 @@
 import { withTransaction } from '../../db/connection.js';
-import { appendClips, listHermesMemory, nextBatchIndex, updateJob } from '../../db/repositories.js';
-import { buildHookFromText, inferTagsFromText, scoreClipWithMemory } from '../../hermes/memory.js';
-import { buildExcerptForWindow, fmtTime } from '../../hermes/transcript.js';
-import { prepareClipSubtitles } from '../../pipeline/media.js';
+import { listHermesMemory, updateJob } from '../../db/repositories.js';
+import { scoreBatchCalibrated } from '../../hermes.js';
 import { cancelJob, enqueueJob, isJobActive, pauseJob } from '../../pipeline/queue.js';
 import { generateMoreClipsBatch } from '../../pipeline/stages.js';
 import { BadRequestError, ConflictError } from '../errors.js';
@@ -10,14 +8,15 @@ import { readJsonBody, sendJson } from '../io.js';
 import {
   assertJobIdle,
   assertSourcePresent,
-  parseManualClipWindow,
   parseMoreClipsOptions,
   parseStageKey,
   requireJobBundle,
   requireUuid,
 } from '../validators.js';
+import { handleJobEditingRoutes } from './jobs-editing.js';
 
 export async function handleJobActionRoutes({ req, res, pathname, db, disableWorker, coordinator }) {
+  if (await handleJobEditingRoutes({ req, res, pathname, db })) return true;
   const retryMatch = pathname.match(/^\/api\/jobs\/([^/]+)\/retry$/);
   if (retryMatch && req.method === 'POST') {
     const jobId = requireUuid(retryMatch[1]);
@@ -73,6 +72,8 @@ export async function handleJobActionRoutes({ req, res, pathname, db, disableWor
   if (cancelMatch && req.method === 'POST') {
     const jobId = requireUuid(cancelMatch[1]);
     requireJobBundle(db, jobId, { includeTranscript: false, includeRuns: false });
+    coordinator.abortJobRenders(jobId);
+    await coordinator.waitForJobRenders(jobId);
     const result = cancelJob(db, jobId);
     if (!result.ok) throw new ConflictError('Job is not queued, running, or paused.');
     sendJson(res, 200, { ok: true, where: result.where });
@@ -83,62 +84,16 @@ export async function handleJobActionRoutes({ req, res, pathname, db, disableWor
   if (rescoreMatch && req.method === 'POST') {
     const bundle = requireJobBundle(db, requireUuid(rescoreMatch[1]), { includeTranscript: false, includeRuns: false });
     const memory = listHermesMemory(db);
+    const calibrated = scoreBatchCalibrated(bundle.clips, Number(bundle.job?.duration_sec || 0), memory);
     let updatedClips;
     withTransaction(db, () => {
       const upd = db.prepare('UPDATE clips SET score = ?, base_score = ?, feedback_boost = ? WHERE id = ?');
-      updatedClips = bundle.clips.map(c => {
-        const scored = scoreClipWithMemory({
-          baseScore: c.base_score ?? c.score,
-          tags: c.tags,
-          hook: c.hook,
-          memory,
-        });
-        upd.run(scored.score, scored.base_score, scored.feedback_boost, c.id);
-        return { ...c, ...scored };
+      updatedClips = calibrated.map(c => {
+        upd.run(c.score, c.base_score, c.feedback_boost, c.id);
+        return c;
       }).sort((a, b) => b.score - a.score);
     });
     sendJson(res, 200, { ok: true, clips: updatedClips });
-    return true;
-  }
-
-  const manualClipMatch = pathname.match(/^\/api\/jobs\/([^/]+)\/clips$/);
-  if (manualClipMatch && req.method === 'POST') {
-    const jobId = requireUuid(manualClipMatch[1]);
-    const bundle = requireJobBundle(db, jobId, { includeRuns: false });
-    assertJobIdle(bundle.job, 'Wait for the running/paused job pipeline to finish (or cancel it) before adding manual clips.');
-    const dur = Number(bundle.job.duration_sec || 0);
-    if (!Number.isFinite(dur) || dur <= 0) throw new BadRequestError('Job duration is not available yet.');
-    const body = await readJsonBody(req);
-    const { start, end } = parseManualClipWindow(body, dur);
-
-    const excerpt = buildExcerptForWindow(bundle.transcript, start, end);
-    const hook = String(body.hook || '').trim() || buildHookFromText(excerpt || 'Manual highlight pick', bundle.job.preset);
-    const caption = String(body.caption || '').trim() || `${hook}\n\n${(excerpt || '#shorts').slice(0, 140)}`;
-    const tags = Array.isArray(body.tags) && body.tags.length > 0 ? body.tags.slice(0, 3) : inferTagsFromText(excerpt, bundle.job.preset);
-    const memory = listHermesMemory(db);
-    const scored = scoreClipWithMemory({ baseScore: 75, tags, hook, memory });
-    const batchIdx = Math.max(1, nextBatchIndex(db, jobId) - 1);
-
-    const [inserted] = appendClips(db, jobId, [{
-      start_sec: start,
-      end_sec: end,
-      duration_sec: Number((end - start).toFixed(2)),
-      start_label: fmtTime(start),
-      end_label: fmtTime(end),
-      hook,
-      caption,
-      excerpt,
-      rationale: String(body.rationale || `Manual peak clip picked at ${fmtTime(start)}–${fmtTime(end)}.`),
-      tags,
-      thumbnail_concept: `Vertical frame at ${fmtTime(start)}`,
-      render_status: 'not_rendered',
-      ...scored,
-    }], batchIdx);
-    prepareClipSubtitles(db, jobId, [inserted], bundle.transcript, {
-      subtitleStyle: bundle.job.subtitle_style || 'karaoke',
-      showHookBanner: bundle.job.show_hook_banner !== false,
-    });
-    sendJson(res, 201, { clip: requireJobBundle(db, jobId).clips.find(c => c.id === inserted.id) });
     return true;
   }
 

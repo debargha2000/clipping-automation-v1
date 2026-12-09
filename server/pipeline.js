@@ -7,6 +7,7 @@ export {
   pauseJob,
   recoverInterruptedJobs,
   runWithConcurrencyPool,
+  verifyRecoveredRenderedOutputs,
   serializeRenderTask,
 } from './pipeline/queue.js';
 export {

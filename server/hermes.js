@@ -28,8 +28,8 @@ export {
   resolveModelReasoningCaps,
 } from './hermes/capabilities.js';
 export { buildHermesCliArgs, extractJsonArray, isHermesModelAccessError } from './hermes/prompt.js';
-export { classifyHermesFailure, preflightHermesModel } from './hermes/preflight.js';
-export { compareScoringModels } from './hermes/calibration.js';
+export { classifyHermesFailure, clearPreflightCache, preflightHermesModel } from './hermes/preflight.js';
+export { compareScoringModels, computeBucketRanks, scoreBatchCalibrated, scoreClipCalibrated } from './hermes/calibration.js';
 export {
   probeHermesCli,
   selectClipsWithHermes,

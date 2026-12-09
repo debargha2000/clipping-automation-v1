@@ -1,66 +1,24 @@
 import crypto from 'node:crypto';
 import { insertFeedbackRow, listHermesMemory } from '../db/repositories.js';
+import {
+  ALLOWED_TAGS,
+  HOOK_MAX_CHARS,
+  HOOK_MAX_WORDS,
+  buildHookFromText,
+  countHookWords,
+  inferTagsFromText,
+  normalizeHookText,
+} from './hooks.js';
 
-export function countHookWords(hook) {
-  return String(hook || '').trim().split(/\s+/).filter(Boolean).length;
-}
-
-export const ALLOWED_TAGS = [
-  'laughter_spike',
-  'clutch_play',
-  'rage_moment',
-  'surprise_reveal',
-  'storytime',
-  'hot_take',
-  'quotable_line',
-  'chat_explosion',
-  'tutorial_tip',
-  'meme_reference',
-];
-
-const TAG_KEYWORDS = {
-  laughter_spike: ['haha', 'laugh', 'funny', 'joke', 'hilarious', 'bro', 'dead', 'lol', 'lmao'],
-  clutch_play: ['clutch', 'insane', 'win', 'won', 'ace', 'comeback', 'last second', 'crazy', 'sick'],
-  rage_moment: ['what', 'no way', 'impossible', 'hate', 'broken', 'rigged', 'why', 'unbelievable'],
-  surprise_reveal: ['wait', 'hold on', 'reveal', 'twist', 'secret', 'shocked', 'actually', 'turns out'],
-  storytime: ['remember', 'yesterday', 'story', 'happened', 'told me', 'first time', 'used to'],
-  hot_take: ['honestly', 'unpopular', 'overrated', 'underrated', 'everyone thinks', 'truth is', 'better than'],
-  quotable_line: ['always', 'never', 'rule', 'secret to', 'best advice', 'lesson'],
-  chat_explosion: ['chat', 'everyone', 'look at', 'right now', 'watch this', 'omg'],
-  tutorial_tip: ['tip', 'step', 'how to', 'trick', 'setting', 'make sure', 'pro tip', 'guide'],
-  meme_reference: ['meme', 'literally', 'pov', 'npc', 'canon', 'sigma', 'vibe'],
+export {
+  ALLOWED_TAGS,
+  HOOK_MAX_CHARS,
+  HOOK_MAX_WORDS,
+  buildHookFromText,
+  countHookWords,
+  inferTagsFromText,
+  normalizeHookText,
 };
-
-function escapeRegExp(s) {
-  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-export function inferTagsFromText(text, preset) {
-  const lower = String(text || '').toLowerCase();
-  const matched = [];
-  for (const [tag, words] of Object.entries(TAG_KEYWORDS)) {
-    if (words.some(w => new RegExp(`\\b${escapeRegExp(w)}\\b`).test(lower))) {
-      matched.push(tag);
-    }
-  }
-  if (matched.length === 0) {
-    if (preset === 'podcast') matched.push('hot_take', 'quotable_line');
-    else if (preset === 'reaction') matched.push('surprise_reveal', 'quotable_line');
-    else matched.push('storytime', 'quotable_line');
-  }
-  return matched.slice(0, 3);
-}
-
-export function buildHookFromText(text, preset) {
-  const clean = String(text || '').replace(/\s+/g, ' ').trim();
-  if (!clean) {
-    return preset === 'podcast' ? 'The point nobody expected' : 'Watch this moment closely';
-  }
-  const words = clean.split(' ').slice(0, 6);
-  let hook = words.join(' ').replace(/[,.;:]+$/, '');
-  if (hook.length > 52) hook = hook.slice(0, 49).trim() + '...';
-  return hook;
-}
 
 export function weightForTag(memory, tag) {
   const row = memory.find(m => m.tag === tag);
@@ -90,7 +48,7 @@ export function scoreClipWithMemory({ baseScore = 55, tags = [], hook = '', memo
   };
 }
 
-export function computeFeedbackUpdates({ memory, clip, feedback }) {
+export function computeFeedbackUpdates({ memory, clip, feedback, outcomeScale = 1.0 }) {
   let outcome = 0;
   let signals = 0;
 
@@ -120,7 +78,8 @@ export function computeFeedbackUpdates({ memory, clip, feedback }) {
   }
 
   if (signals === 0) return [];
-  outcome = Math.max(-1, Math.min(1, outcome / signals));
+  const scale = Number.isFinite(Number(outcomeScale)) ? Number(outcomeScale) : 1.0;
+  outcome = Math.max(-1.8, Math.min(1.8, (outcome / signals) * scale));
 
   const tags = [...new Set((Array.isArray(clip.tags) ? clip.tags : []).map(t => String(t).trim()).filter(Boolean))];
   const updates = [];
@@ -191,7 +150,11 @@ export function applyMemoryUpdatesToDb(db, updates) {
   }
 }
 
-export function recordClipFeedbackAndLearn(db, clip, { decision = 'metrics', views = null, retention_pct = null, ctr_pct = null, viewer_rating = null, notes = null } = {}) {
+export function recordClipFeedbackAndLearn(
+  db,
+  clip,
+  { decision = 'metrics', views = null, retention_pct = null, ctr_pct = null, viewer_rating = null, notes = null, outcomeScale = 1.0 } = {}
+) {
   const fb = {
     id: crypto.randomUUID(),
     clip_id: clip.id,
@@ -207,7 +170,7 @@ export function recordClipFeedbackAndLearn(db, clip, { decision = 'metrics', vie
     created_at: new Date().toISOString(),
   };
   insertFeedbackRow(db, fb);
-  const updates = computeFeedbackUpdates({ memory: listHermesMemory(db), clip, feedback: fb });
+  const updates = computeFeedbackUpdates({ memory: listHermesMemory(db), clip, feedback: fb, outcomeScale });
   applyMemoryUpdatesToDb(db, updates);
   return updates.length;
 }

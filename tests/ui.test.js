@@ -121,7 +121,19 @@ test('Headless browser DOM smoke test across all SPA routes and interactive time
     updateJob(db, bundle.job.id, { status: 'done', current_stage: 'package', duration_sec: 180 });
     updateStage(db, bundle.job.id, 'score', { status: 'done' });
     replaceTranscript(db, bundle.job.id, [
-      { start_sec: 8, end_sec: 16, text: 'Wait for this setup into a wild clutch!' },
+      {
+        start_sec: 8, end_sec: 16, text: 'Wait for this setup into a wild clutch!',
+        words: [
+          { start: 8.0, end: 8.4, word: 'Wait', probability: 0.98 },
+          { start: 8.4, end: 8.7, word: ' for', probability: 0.95 },
+          { start: 8.7, end: 9.1, word: ' this', probability: 0.9 },
+          { start: 9.1, end: 9.6, word: ' setup', probability: 0.88 },
+          { start: 9.6, end: 10.2, word: ' into', probability: 0.85 },
+          { start: 10.2, end: 10.9, word: ' a', probability: 0.82 },
+          { start: 10.9, end: 11.8, word: ' wild', probability: 0.78 },
+          { start: 11.8, end: 13.5, word: ' clutch!', probability: 0.42 },
+        ],
+      },
       { start_sec: 45, end_sec: 55, text: 'No way everyone saw that reaction!' },
     ]);
     replaceClips(db, bundle.job.id, [
@@ -204,6 +216,25 @@ test('Headless browser DOM smoke test across all SPA routes and interactive time
     const urlText = await waitForText(cdp, '480p Marathon');
     assert.ok(urlText.includes('360p Ultra-Fast'));
 
+    // Verify checking URL ownership permission submits cleanly instead of triggering backend authorized error
+    await cdp.send('Runtime.evaluate', {
+      expression: `(() => {
+        const setVal = (el, v) => {
+          const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+          d.set.call(el, v);
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+        };
+        setVal(document.querySelector('input[placeholder="https://..."]'), 'https://example.com/auth-check.mp4');
+        setVal(document.querySelector('input[placeholder*="Product demo"]'), 'UI Auth URL Job');
+        const permLabel = Array.from(document.querySelectorAll('label')).find(l => l.textContent.includes('explicit permission'));
+        permLabel?.querySelector('input[type="checkbox"]')?.click();
+        document.querySelector('button[type="submit"]')?.click();
+      })()`,
+    });
+    const createdJobText = await waitForText(cdp, 'UI Auth URL Job');
+    assert.ok(!createdJobText.includes('Please confirm you own or have permission'), 'Authorized URL submit should not fail validation');
+    assert.ok(createdJobText.includes('7 stages'));
+
     // 2b. Paused Job Detail - verify Resume job button toggles cleanly to queued/Pause
     await cdp.send('Page.navigate', { url: `${base}/jobs/${pausedBundle.job.id}` });
     const pausedDetail = await waitForText(cdp, 'Resume job');
@@ -222,6 +253,7 @@ test('Headless browser DOM smoke test across all SPA routes and interactive time
     assert.ok(detailText.includes('Score spread:') && detailText.includes('Timeline coverage:'));
     await waitForText(cdp, 'Storage & Reconciliation');
     assert.ok(detailText.includes('Re-run Hermes AI') && detailText.includes('Apply feedback weights') && detailText.includes('Re-run from here'));
+    assert.ok(detailText.includes('mean word confidence') && detailText.includes('low-confidence'));
     assert.ok(detailText.includes('% overall') && detailText.includes('0%'));
     assert.ok(detailText.toLowerCase().includes('start (s)') && detailText.toLowerCase().includes('end (s)'));
 

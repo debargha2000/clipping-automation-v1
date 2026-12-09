@@ -18,6 +18,7 @@ export interface OptionChoice<T extends string = string> {
 
 export type JobFormValues = {
   sourceQuality: SourceQuality;
+  autoDeleteSource: boolean;
   preset: string;
   reframeMode: ReframeMode;
   subtitleStyle: SubtitleStyle;
@@ -32,7 +33,8 @@ export type JobFormValues = {
 };
 
 export const DEFAULT_JOB_FORM_VALUES: JobFormValues = {
-  sourceQuality: '1080',
+  sourceQuality: '720',
+  autoDeleteSource: false,
   preset: 'podcast',
   reframeMode: 'dynamic_crop',
   subtitleStyle: 'karaoke',
@@ -62,7 +64,7 @@ export const REFRAME_OPTIONS: OptionChoice<ReframeMode>[] = [
 
 export const SOURCE_QUALITY_OPTIONS: OptionChoice<SourceQuality>[] = [
   { key: '1080', label: '1080p HD (crisp source)', desc: 'Best horizontal clarity for deep portrait crops' },
-  { key: '720', label: '720p Fast (~3x smaller)', desc: 'Downloads & decodes faster on 1–4h streams' },
+  { key: '720', label: '720p Fast (~3x smaller)', desc: 'Downloads & decodes faster on 1–4h streams', badge: 'recommended' },
   { key: '480', label: '480p Marathon (~6x smaller)', desc: 'Recommended for 8h+ streams (~3–4 GB vs 11+ GB)' },
   { key: '360', label: '360p Ultra-Fast (~10x smaller)', desc: 'Fastest ingest on 10h+ VODs & slow networks' },
 ];

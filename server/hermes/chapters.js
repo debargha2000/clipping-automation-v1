@@ -49,7 +49,7 @@ export async function runChaptersPool({
   let hermesChaptersSucceeded = 0;
 
   const concurrency = resolveModelProvider(effectiveModel)
-    ? 1
+    ? Math.max(1, Math.min(chaptersToScan.length, cfg.concurrency || 2, 3))
     : Math.max(1, Math.min(chaptersToScan.length, cfg.concurrency || 4));
   const perChapterCands = new Array(chaptersToScan.length).fill(null).map(() => []);
   const sigKey = `${job.id || 'job'}:${effectiveModel || 'default'}:${effectiveReasoning}:${discoveryMode}:${targetCount}:${chaptersToScan.length}:${job.preset}`;
@@ -67,6 +67,19 @@ export async function runChaptersPool({
         hermesChaptersSucceeded++;
       }
     }
+  }
+
+  // Order chapter scan so "more-clips" queries prioritize highest unseen hotspot density across the entire VOD.
+  const scanOrder = chaptersToScan.map((_, idx) => idx);
+  if (!isAllBest && excludedIntervals.length > 0 && scanOrder.length > 1) {
+    const hotspotScoreForChapter = ch => {
+      const hs = (multimodalProfile?.hotspots || []).filter(
+        h => h.peak_sec >= ch.startSec && h.peak_sec <= ch.endSec &&
+          !excludedIntervals.some(ex => h.peak_sec >= Number(ex.start_sec) - 4 && h.peak_sec <= Number(ex.end_sec) + 4)
+      );
+      return hs.reduce((best, h) => Math.max(best, Number(h.peak_score || 0)), 0) + hs.length * 5;
+    };
+    scanOrder.sort((a, b) => hotspotScoreForChapter(chaptersToScan[b]) - hotspotScoreForChapter(chaptersToScan[a]) || a - b);
   }
 
   let nextIdx = 0;
@@ -158,6 +171,7 @@ export async function runChaptersPool({
       }
       hermesChaptersSucceeded++;
       perChapterCands[slotIdx] = chNormalized;
+      runningExcluded.push(...chNormalized);
       ckptData.chapters[String(ch.index)] = chNormalized;
       saveCheckpoint();
     };
@@ -205,9 +219,9 @@ export async function runChaptersPool({
 
   await Promise.all(
     Array.from({ length: concurrency }, async () => {
-      while (nextIdx < chaptersToScan.length) {
+      while (nextIdx < scanOrder.length) {
         if (shouldAbort?.()) break;
-        const idx = nextIdx++;
+        const idx = scanOrder[nextIdx++];
         if (doneSlots.has(idx)) continue;
         if (!isAllBest && excludedIntervals.length > 0 && perChapterCands.reduce((s, a) => s + a.length, 0) >= targetCount) {
           break;

@@ -22,6 +22,8 @@ const UPSERT_CLIP_SQL = `
     thumbnail_concept = excluded.thumbnail_concept, status = excluded.status,
     render_status = excluded.render_status, render_path = excluded.render_path,
     render_url = excluded.render_url, subtitle_path = excluded.subtitle_path,
+    render_check_json = CASE WHEN excluded.render_path IS NULL THEN NULL ELSE clips.render_check_json END,
+    render_checksum = CASE WHEN excluded.render_path IS NULL THEN NULL ELSE clips.render_checksum END,
     error_message = excluded.error_message
 `;
 
@@ -149,7 +151,14 @@ export function getClipById(db, clipId) {
   return row ? serializeClip(row) : null;
 }
 
-export function updateClipRenderState(db, clipId, { render_status, render_path = undefined, render_url = undefined, subtitle_path = undefined, error_message = undefined } = {}) {
+function renderCheckJsonValue(value) {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value === 'string') return value;
+  return JSON.stringify(value);
+}
+
+export function updateClipRenderState(db, clipId, { render_status, render_path = undefined, render_url = undefined, subtitle_path = undefined, error_message = undefined, render_check = undefined, render_checksum = undefined } = {}) {
   const sets = [];
   const vals = [];
   if (render_status !== undefined) { sets.push('render_status = ?'); vals.push(render_status); }
@@ -157,6 +166,15 @@ export function updateClipRenderState(db, clipId, { render_status, render_path =
   if (render_url !== undefined) { sets.push('render_url = ?'); vals.push(render_url); }
   if (subtitle_path !== undefined) { sets.push('subtitle_path = ?'); vals.push(subtitle_path); }
   if (error_message !== undefined) { sets.push('error_message = ?'); vals.push(error_message); }
+
+  const checkJson = renderCheckJsonValue(render_check);
+  const clearsStaleCheck = render_check === undefined && render_checksum === undefined
+    && render_path === null && render_status !== 'rendered';
+  if (checkJson !== undefined) { sets.push('render_check_json = ?'); vals.push(checkJson); }
+  else if (clearsStaleCheck) { sets.push('render_check_json = NULL'); }
+  if (render_checksum !== undefined) { sets.push('render_checksum = ?'); vals.push(render_checksum); }
+  else if (clearsStaleCheck) { sets.push('render_checksum = NULL'); }
+
   if (sets.length === 0) return;
   vals.push(clipId);
   db.prepare(`UPDATE clips SET ${sets.join(', ')} WHERE id = ?`).run(...vals);

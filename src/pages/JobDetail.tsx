@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { ClipCard } from '../components/jobs/ClipCard';
 import { ClipFiltersToolbar } from '../components/jobs/ClipFiltersToolbar';
+import { ClipTriageBar } from '../components/jobs/ClipTriageBar';
 import { FeedbackModal, RejectModal } from '../components/jobs/ClipModals';
 import { ExcitementTimeline } from '../components/jobs/ExcitementTimeline';
 import { JobDetailHeader } from '../components/jobs/JobDetailHeader';
@@ -18,13 +19,34 @@ export default function JobDetail() {
   const {
     job, stages, clips, visibleClips, transcript, hermesRuns, signals,
     loading, err, setErr, notice, setNotice, busyAction, batchFilter, setBatchFilter,
-    renderFilter, setRenderFilter, moreCount, setMoreCount, stats, load,
-    updateClip, rerenderClip, createManualClip, generateMoreClips,
+    renderFilter, setRenderFilter, moreCount, setMoreCount, stats, untrained, load,
+    updateClip, updateTranscriptSegment, rerenderClip, createManualClip, generateMoreClips,
     renderClipsBatchScope, pauseJob, resumeJob, retryJob, rescoreClips, cancelJob, removeJob,
+    bulkTriage, importMetrics,
   } = useJobDetail(id);
 
   const [feedbackFor, setFeedbackFor] = useState<Clip | null>(null);
   const [rejectFor, setRejectFor] = useState<Clip | null>(null);
+  const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (feedbackFor || rejectFor || visibleClips.length === 0) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      const key = e.key.toLowerCase();
+      if (key !== 'j' && key !== 'k' && key !== 'a' && key !== 'r') return;
+      e.preventDefault();
+      const idx = Math.max(0, visibleClips.findIndex(c => c.id === selectedClipId));
+      const activeClip = visibleClips[idx] || visibleClips[0];
+      if (key === 'j') setSelectedClipId(visibleClips[Math.min(visibleClips.length - 1, selectedClipId ? idx + 1 : 0)].id);
+      else if (key === 'k') setSelectedClipId(visibleClips[Math.max(0, selectedClipId ? idx - 1 : 0)].id);
+      else if (key === 'a' && activeClip) void updateClip(activeClip, { status: 'approved' });
+      else if (key === 'r' && activeClip) setRejectFor(activeClip);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [feedbackFor, rejectFor, selectedClipId, visibleClips, updateClip]);
 
   if (loading) return <LoadingCard message="loading job…" />;
   if (!job) {
@@ -66,7 +88,7 @@ export default function JobDetail() {
         onResumeStage={stageKey => resumeJob(stageKey)}
       />
 
-      <TranscriptAccordion transcript={transcript} />
+      <TranscriptAccordion transcript={transcript} canEdit={!locked} onEditSegment={updateTranscriptSegment} />
 
       <JobStoragePanel
         jobId={job.id}
@@ -102,6 +124,17 @@ export default function JobDetail() {
           onRenderBatchScope={renderClipsBatchScope}
         />
 
+        {clips.length > 0 && (
+          <ClipTriageBar
+            pendingCount={clips.filter(c => c.status === 'pending').length}
+            untrained={untrained}
+            busyAction={busyAction}
+            onBulkApproveTop={n => { void bulkTriage('approve_top_n', { count: n }); }}
+            onBulkRejectBelow={floor => { void bulkTriage('reject_below', { min_score: floor }); }}
+            onImportMetrics={items => { void importMetrics(items); }}
+          />
+        )}
+
         {clips.length === 0 && (
           <div className="card p-8 text-sm text-[var(--color-ink-mute)] mono">
             {isJobActive(job.status)
@@ -126,6 +159,7 @@ export default function JobDetail() {
               key={c.id}
               jobId={job.id}
               clip={c}
+              selected={c.id === selectedClipId}
               maxDurationSec={Number(job.duration_sec || 0)}
               rerendering={busyAction === `rerender:${c.id}`}
               onUpdate={patch => updateClip(c, patch)}

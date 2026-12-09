@@ -1,7 +1,7 @@
 import { collectSpeechTimeline, snapPeakWindowBounds } from './speech.js';
 import { rollingZScores, trailingDeltaSeries } from './stats.js';
 
-const PRESET_SIGNAL_WEIGHTS = {
+export const PRESET_SIGNAL_WEIGHTS = {
   gaming: { audio: 0.30, onset: 0.22, visual: 0.24, speech: 0.14, lexical: 0.10, heatmap: 0.25 },
   podcast: { audio: 0.22, onset: 0.16, visual: 0.06, speech: 0.32, lexical: 0.24, heatmap: 0.25 },
   irl: { audio: 0.28, onset: 0.22, visual: 0.18, speech: 0.18, lexical: 0.14, heatmap: 0.25 },
@@ -30,10 +30,12 @@ export function buildMultimodalProfile({
   visualTimeline = [],
   heatmap = [],
   preset = 'gaming',
+  signalWeights = null,
 }) {
   const dur = Math.max(2, Number(durationSec) || 30);
   const totalSecs = Math.max(2, Math.ceil(dur));
-  const weights = PRESET_SIGNAL_WEIGHTS[preset] || PRESET_SIGNAL_WEIGHTS.gaming;
+  const presetWeights = PRESET_SIGNAL_WEIGHTS[preset] || PRESET_SIGNAL_WEIGHTS.gaming;
+  const weights = signalWeights ? { ...presetWeights, ...signalWeights } : presetWeights;
 
   const hasAudio = audioTimeline.length > 0;
   const audioDb = new Array(totalSecs).fill(-45);
@@ -141,7 +143,7 @@ export function buildMultimodalProfile({
     if (hotspots.length >= maxHotspots) break;
     if (hotspots.some(h => Math.abs(h.peak_sec - c.t) < minPeakSep)) continue;
 
-    const bounds = snapPeakWindowBounds({ peakSec: c.t, durationSec: dur, sortedSegs, wps, audioZ: rawAudioZ });
+    const bounds = snapPeakWindowBounds({ peakSec: c.t, durationSec: dur, sortedSegs, wps, audioZ: rawAudioZ, lexical, curve: smoothed });
     const winSlice = perSec.slice(Math.max(0, Math.floor(bounds.start_sec)), Math.min(totalSecs, Math.ceil(bounds.end_sec)));
     const stats = summarizeSliceStats(winSlice, 0);
 

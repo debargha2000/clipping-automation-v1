@@ -91,6 +91,14 @@ test('Subtitle builders escape ASS backslashes, support karaoke & clean modes, a
   const splitFilter = buildVideoFilter({ isPortrait: false, reframeMode: 'split_screen', escapedAss: 'a.ass' });
   assert.ok(splitFilter.includes('crop=1080:680') && splitFilter.includes('crop=1080:1240') && splitFilter.includes('vstack=inputs=2'));
   assert.equal(splitFilter.includes('setpts=PTS-STARTPTS'), false, 'Video filter must not decouple video PTS via independent setpts');
+
+  const brSplit = buildVideoFilter({
+    isPortrait: false,
+    reframeMode: 'split_screen',
+    escapedAss: 'a.ass',
+    webcamBox: { x: 0.68, y: 0.64, w: 0.32, h: 0.36 },
+  });
+  assert.ok(brSplit.includes('crop=iw*0.32:ih*0.36:iw*0.68:ih*0.64'), `Expected dynamic bottom-right webcam crop, got: ${brSplit}`);
 });
 
 test('Seek guard parses showinfo PTS, verifies A/V sync during clip render, and rejects desynced streams', async () => {
@@ -169,6 +177,13 @@ test('Seek guard parses showinfo PTS, verifies A/V sync during clip render, and 
       dynamicCropExpr: dynCropExpr,
     });
     assert.ok(dynFilter.includes('lanczos') && dynFilter.includes('unsharp'));
+    assert.ok(dynFilter.indexOf('unsharp') < dynFilter.indexOf('scale=1080:1920'), 'unsharp should run pre-scale on cropped region');
+
+    const centerFilter = buildVideoFilter({ isPortrait: false, reframeMode: 'center_crop', escapedAss: 'a.ass' });
+    assert.ok(centerFilter.indexOf('crop=') < centerFilter.indexOf('scale=1080:1920'), 'center_crop should crop 9:16 before scaling');
+
+    const blurFilter = buildVideoFilter({ isPortrait: false, reframeMode: 'blur_fit', escapedAss: 'a.ass' });
+    assert.ok(blurFilter.includes('scale=270:480') && blurFilter.includes('boxblur=6:2'), 'blur_fit should blur at quarter-res for GPU throughput');
 
     const dualFilter = buildVideoFilter({
       isPortrait: false,
@@ -259,15 +274,23 @@ test('Seek guard parses showinfo PTS, verifies A/V sync during clip render, and 
           authorized: true,
         });
         const ingestEvents = [];
-        const summary = await executeIngestStage({
-          db: ingestDb,
-          jobId: b.job.id,
-          jobsDir: tmpDir,
-          jobDir,
-          fromStage: 'ingest',
-          registerChild: () => {},
-          onProgress: ev => ingestEvents.push(ev),
-        });
+        const prevAllowPrivate = process.env.CLIPSMITH_ALLOW_PRIVATE_URLS;
+        process.env.CLIPSMITH_ALLOW_PRIVATE_URLS = '1';
+        let summary;
+        try {
+          summary = await executeIngestStage({
+            db: ingestDb,
+            jobId: b.job.id,
+            jobsDir: tmpDir,
+            jobDir,
+            fromStage: 'ingest',
+            registerChild: () => {},
+            onProgress: ev => ingestEvents.push(ev),
+          });
+        } finally {
+          if (prevAllowPrivate === undefined) delete process.env.CLIPSMITH_ALLOW_PRIVATE_URLS;
+          else process.env.CLIPSMITH_ALLOW_PRIVATE_URLS = prevAllowPrivate;
+        }
         assert.ok(summary.includes('Acquired VOD via yt-dlp'));
         assert.ok(ingestEvents.some(e => e.progress >= 90));
       } finally {

@@ -52,14 +52,24 @@ export function collectSpeechTimeline(segments, totalSecs) {
   return { wps, pauseBefore, lexical, sortedSegs };
 }
 
-export function snapPeakWindowBounds({ peakSec, durationSec, sortedSegs, wps, audioZ }) {
+const CASUAL_FILLER_START_RE = /^(?:so\b|um+\b|uh+\b|okay\b|ok\b|alright\b|yeah\b|anyway\b|well\b|just\b)/i;
+
+function segmentExcitementCount(text) {
+  const txt = String(text || '');
+  const lexMatches = (txt.match(EXCITEMENT_RE) || []).length;
+  const punctMatches = (txt.match(/[!?]+/g) || []).length;
+  return lexMatches + punctMatches;
+}
+
+export function snapPeakWindowBounds({ peakSec, durationSec, sortedSegs, wps, audioZ, lexical = [], curve = [] }) {
   const dur = Math.max(2, Number(durationSec) || 30);
   const shortClip = dur < 40;
   const minLen = shortClip ? Math.max(3, Math.floor(dur / 4)) : 12;
   const maxLen = Math.min(58, dur);
 
-  const idealLead = shortClip ? Math.min(6, dur * 0.45) : 12;
-  const idealTail = shortClip ? Math.min(5, dur * 0.35) : 8;
+  // Balanced setup->climax->payoff targets so lead doesn't drag back into dead pre-setup filler.
+  const idealLead = shortClip ? Math.min(5, dur * 0.4) : 8;
+  const idealTail = shortClip ? Math.min(5, dur * 0.35) : 9;
 
   let start = Math.max(0, peakSec - idealLead);
   let end = Math.min(dur, peakSec + idealTail);
@@ -69,15 +79,44 @@ export function snapPeakWindowBounds({ peakSec, durationSec, sortedSegs, wps, au
     end = Math.min(dur, Math.max(end, start + minLen));
   }
 
+  const sliceMean = (arr, s0, s1) => {
+    if (!Array.isArray(arr) || arr.length === 0) return 0;
+    const lo = Math.max(0, Math.floor(s0));
+    const hi = Math.min(arr.length - 1, Math.floor(s1));
+    if (hi < lo) return 0;
+    let sum = 0;
+    for (let k = lo; k <= hi; k++) sum += Number(arr[k] || 0);
+    return sum / (hi - lo + 1);
+  };
+
   if (sortedSegs.length > 0) {
     let bestStart = start;
     let bestStartScore = Infinity;
+    const baselineCurve = sliceMean(curve, 0, Math.max(1, durationSec));
     for (let i = 0; i < sortedSegs.length; i++) {
       const seg = sortedSegs[i];
-      if (seg.start < Math.max(0, peakSec - 24) || seg.start > peakSec - Math.min(4, minLen * 0.4)) continue;
+      if (seg.start < Math.max(0, peakSec - 20) || seg.start > peakSec - Math.min(4, minLen * 0.35)) continue;
+      const txt = seg.text.trim();
+      const prev = i > 0 ? sortedSegs[i - 1] : null;
       const distPenalty = Math.abs((peakSec - idealLead) - seg.start);
-      const prevEndsSentence = i === 0 || /[.!?]$/.test(sortedSegs[i - 1].text.trim()) || (seg.start - sortedSegs[i - 1].end >= 0.45);
-      const score = distPenalty - (prevEndsSentence ? 4.5 : 0);
+      const prevEndsSentence = !prev || /[.!?]$/.test(prev.text.trim()) || (seg.start - prev.end >= 0.45);
+      const segSignal = segmentExcitementCount(txt);
+      const segLex = Math.max(segSignal > 0 ? 1 : 0, sliceMean(lexical, seg.start, seg.end));
+      const isFillerStart = segSignal === 0 && CASUAL_FILLER_START_RE.test(txt);
+      const repeatedFlatPrev = prev && prev.text.trim() === txt && segSignal === 0;
+      const prevFillerTransition = prev && segmentExcitementCount(prev.text) === 0 &&
+        (prev.text.trim() === (i > 1 ? sortedSegs[i - 2].text.trim() : '') || CASUAL_FILLER_START_RE.test(prev.text.trim())) &&
+        (segSignal > 0 || sliceMean(curve, seg.start, seg.end) > baselineCurve * 1.15);
+
+      const signalAdj =
+        (prevEndsSentence ? -4.5 : 0) +
+        (segLex > 0 ? -4.5 : 0) +
+        (/[!?]/.test(txt) ? -2.0 : 0) +
+        (prevFillerTransition ? -3.5 : 0) +
+        (isFillerStart ? 6.5 : 0) +
+        (repeatedFlatPrev ? 4.0 : 0);
+
+      const score = distPenalty + signalAdj;
       if (score < bestStartScore) {
         bestStartScore = score;
         bestStart = Math.max(0, seg.start - 0.15);
@@ -87,11 +126,15 @@ export function snapPeakWindowBounds({ peakSec, durationSec, sortedSegs, wps, au
 
     let bestEnd = end;
     let bestEndScore = Infinity;
-    for (const seg of sortedSegs) {
+    for (let i = 0; i < sortedSegs.length; i++) {
+      const seg = sortedSegs[i];
       if (seg.end < peakSec + Math.min(2, minLen * 0.25) || seg.end > Math.min(dur, start + maxLen)) continue;
+      const txt = seg.text.trim();
       const distPenalty = Math.abs((peakSec + idealTail) - seg.end);
-      const endsSentence = /[.!?]$/.test(seg.text.trim());
-      const score = distPenalty - (endsSentence ? 4.5 : 0);
+      const endsSentence = /[.!?]$/.test(txt);
+      const segSignal = segmentExcitementCount(txt);
+      const isFlatFiller = segSignal === 0 && CASUAL_FILLER_START_RE.test(txt);
+      const score = distPenalty - (endsSentence ? 4.5 : 0) - (segSignal > 0 ? 2.5 : 0) + (isFlatFiller ? 6.0 : 0);
       if (score < bestEndScore) {
         bestEndScore = score;
         bestEnd = Math.min(dur, seg.end + 0.25);

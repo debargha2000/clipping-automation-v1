@@ -7,7 +7,7 @@ import { PROJECT_ROOT, resolveBinaries } from '../../paths.js';
 import { detectAudioPeaks, probeWhisperRuntime } from '../media.js';
 import { createFfmpegProgressParser, formatEta } from '../progress.js';
 import { computeResourcePlan } from '../resources.js';
-import { buildMultimodalProfile, detectVisualActivity } from '../signals.js';
+import { buildMultimodalProfile, detectVisualActivity, sampleVisualActivityWindows } from '../signals.js';
 import { copyCachedJobArtifacts, loadSavedSignals, peaksFromAudioTimeline, persistSignalsJson } from './signal-cache.js';
 import { runParallelWhisper } from './whisper-pool.js';
 
@@ -144,7 +144,19 @@ export async function executeTranscribeStage({
     throw err;
   }
 
-  const visualTimeline = await visualPromise;
+  let visualTimeline = await visualPromise;
+  if (Number(currentJob.duration_sec) > 90 && audioPeaks.length > 0 && sourcePath && fs.existsSync(sourcePath)) {
+    const denseSamples = await sampleVisualActivityWindows(sourcePath, audioPeaks.slice(0, 8), { onChild: registerChild }).catch(() => []);
+    if (denseSamples.length > 0) {
+      const bySec = new Map(visualTimeline.map(v => [Math.floor(v.t), v]));
+      for (const ds of denseSamples) {
+        const sec = Math.floor(ds.t);
+        const prev = bySec.get(sec);
+        if (!prev || ds.mafd > prev.mafd || ds.sceneScore > prev.sceneScore) bySec.set(sec, ds);
+      }
+      visualTimeline = [...bySec.values()].sort((a, b) => a.t - b.t);
+    }
+  }
   removeFileSafeSync(visualCkptPath);
   const { heatmap, chapters } = loadSavedSignals(jobDir);
   const initialProfile = buildMultimodalProfile({

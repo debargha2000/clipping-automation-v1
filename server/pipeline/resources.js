@@ -24,10 +24,12 @@ export async function probeHardwareCapabilities({ force = false } = {}) {
     let gpuName = null;
     let vramTotalMb = 0;
     let vramFreeMb = 0;
+    let gpuUtilPct = 0;
+    let encoderUtilPct = 0;
 
     try {
       const nv = await runProcess('nvidia-smi', [
-        '--query-gpu=name,memory.total,memory.free',
+        '--query-gpu=name,memory.total,memory.free,utilization.gpu,utilization.encoder',
         '--format=csv,noheader,nounits',
       ], { timeoutMs: 3000 });
       if (nv.code === 0 && nv.stdout.trim()) {
@@ -35,6 +37,8 @@ export async function probeHardwareCapabilities({ force = false } = {}) {
         gpuName = parts[0] || null;
         vramTotalMb = Number(parts[1]) || 0;
         vramFreeMb = Number(parts[2]) || 0;
+        gpuUtilPct = Number(parts[3]) || 0;
+        encoderUtilPct = Number(parts[4]) || 0;
       }
     } catch {
       // nvidia-smi unavailable on CPU-only or AMD-only hosts.
@@ -68,9 +72,12 @@ export async function probeHardwareCapabilities({ force = false } = {}) {
       gpuName,
       vramTotalMb,
       vramFreeMb,
+      gpuUtilPct,
+      encoderUtilPct,
       hasCudaDecode: hwaccels.includes('cuda'),
       hasNvenc: encoders.includes('h264_nvenc'),
       hasAmf: encoders.includes('h264_amf'),
+      hasQsv: encoders.includes('h264_qsv'),
       encoders,
       hwaccels,
     };
@@ -87,29 +94,39 @@ export async function probeHardwareCapabilities({ force = false } = {}) {
  * Computes adaptive concurrency across CPU threads, live free RAM, and GPU VRAM.
  * Automatically scales up on idle multicore/GPU machines and throttles cleanly under RAM pressure.
  */
-export async function computeResourcePlan({ refreshGpu = false, whisperCuda = false } = {}) {
+export async function computeResourcePlan({ refreshGpu = false, whisperCuda = false, activeJobs = 1 } = {}) {
   const cfg = getConfig();
   const mode = cfg.media.resourceMode || 'auto';
   const host = getHostMemorySnapshot();
   const hw = await probeHardwareCapabilities({ force: refreshGpu });
+  const jobShare = Math.max(1, Number(activeJobs) || 1);
 
   const reserveThreads = mode === 'max' ? 1 : mode === 'eco' ? Math.max(2, Math.floor(host.cpuCount / 2)) : 2;
-  const cpuBudget = Math.max(1, host.cpuCount - reserveThreads);
+  const cpuBudget = Math.max(2, Math.floor((host.cpuCount - reserveThreads) / jobShare));
   const ramReserveMb = mode === 'max' ? 768 : mode === 'eco' ? 2560 : 1150;
-  const usableRamMb = Math.max(512, host.freeRamMb - ramReserveMb);
+  const usableRamMb = Math.max(512, Math.floor((host.freeRamMb - ramReserveMb) / jobShare));
 
   const encPref = cfg.media.encoder || 'auto';
   const useNvenc = encPref !== 'cpu' && (hw.hasNvenc || encPref === 'nvenc');
-  const maxRenderCap = mode === 'max' ? 4 : mode === 'eco' ? 1 : 3;
+  const useAmf = !useNvenc && encPref !== 'cpu' && hw.hasAmf;
+  const maxRenderCap = useNvenc
+    ? (mode === 'max' ? 6 : mode === 'eco' ? 1 : (hw.vramTotalMb >= 3500 ? 5 : 4))
+    : useAmf
+      ? (mode === 'max' ? 5 : mode === 'eco' ? 1 : 4)
+      : (mode === 'max' ? 4 : mode === 'eco' ? 1 : 3);
 
   let renderWorkers;
   if (cfg.media.renderConcurrency > 0) {
     renderWorkers = cfg.media.renderConcurrency;
   } else if (useNvenc) {
-    const vramWorkers = hw.vramFreeMb > 0 ? Math.max(1, Math.floor((hw.vramFreeMb - 420) / 500)) : 2;
-    const ramWorkers = Math.max(1, Math.floor(usableRamMb / 560));
-    const cpuWorkers = Math.max(1, Math.floor(cpuBudget / 3));
+    const vramWorkers = hw.vramFreeMb > 0 ? Math.max(1, Math.floor((hw.vramFreeMb - 350) / 420)) : 2;
+    const ramWorkers = Math.max(1, Math.floor(usableRamMb / 380));
+    const cpuWorkers = Math.max(1, Math.floor(cpuBudget / 2));
     renderWorkers = Math.max(1, Math.min(maxRenderCap, vramWorkers, ramWorkers, cpuWorkers));
+  } else if (useAmf) {
+    const ramWorkers = Math.max(1, Math.floor(usableRamMb / 420));
+    const cpuWorkers = Math.max(1, Math.floor(cpuBudget / 2));
+    renderWorkers = Math.max(1, Math.min(maxRenderCap, ramWorkers, cpuWorkers));
   } else {
     const ramWorkers = Math.max(1, Math.floor(usableRamMb / 640));
     const cpuWorkers = Math.max(1, Math.floor(cpuBudget / 4));
@@ -118,12 +135,12 @@ export async function computeResourcePlan({ refreshGpu = false, whisperCuda = fa
 
   const framingWorkers = cfg.media.framingConcurrency > 0
     ? cfg.media.framingConcurrency
-    : Math.max(1, Math.min(mode === 'max' ? 8 : 5, Math.floor(cpuBudget / 2), Math.floor(usableRamMb / 320)));
+    : Math.max(1, Math.min(mode === 'max' ? 10 : mode === 'eco' ? 2 : 6, Math.floor(cpuBudget / 2), Math.floor(usableRamMb / 280)));
 
   const whisperWorkers = cfg.whisper.workers > 0
     ? cfg.whisper.workers
     : whisperCuda
-      ? 1
+      ? (mode === 'max' && hw.vramFreeMb >= 2600 ? 2 : 1)
       : Math.max(1, Math.min(mode === 'max' ? 4 : 3, Math.floor(cpuBudget / 4), Math.floor(usableRamMb / 1050)));
 
   const jobConcurrency = cfg.media.jobConcurrency > 0

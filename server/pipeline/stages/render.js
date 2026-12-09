@@ -2,9 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getJobBundle, updateClipRenderState, updateStage } from '../../db/repositories.js';
 import { analyzeDynamicCrop } from '../framing.js';
-import { selectClipsToRender } from '../media.js';
+import { probeMedia, selectClipsToRender } from '../media.js';
 import { formatEta } from '../progress.js';
 import { runWithConcurrencyPool } from '../queue.js';
+import { isReusableRenderedOutput } from '../rendered-output-check.js';
 import { computeResourcePlan } from '../resources.js';
 import { renderAndPromoteClip } from './render-clip.js';
 
@@ -17,11 +18,21 @@ export async function executeRenderStage({ db, jobId, jobDir, act, registerChild
 
   const toRenderIds = selectClipsToRender(clips, latestJob);
   const targetClips = clips.filter(c => toRenderIds.has(c.id));
-  const pendingClips = targetClips.filter(c => !(c.render_status === 'rendered' && c.render_path && fs.existsSync(c.render_path)));
+
+  const reusableIds = new Set();
+  await runWithConcurrencyPool(
+    clips.filter(c => c.render_status === 'rendered' && c.render_path),
+    4,
+    async clip => {
+      const reusable = await isReusableRenderedOutput(clip);
+      if (reusable.ok) reusableIds.add(clip.id);
+    },
+  );
+
+  const pendingClips = targetClips.filter(c => !reusableIds.has(c.id));
   for (const clip of clips) {
-    if (!toRenderIds.has(clip.id)) {
-      const hasValidRender = clip.render_status === 'rendered' && clip.render_path && fs.existsSync(clip.render_path) && fs.statSync(clip.render_path).size > 0;
-      if (!hasValidRender) updateClipRenderState(db, clip.id, { render_status: 'not_rendered', render_path: null, render_url: null, error_message: null });
+    if (!toRenderIds.has(clip.id) && !reusableIds.has(clip.id)) {
+      updateClipRenderState(db, clip.id, { render_status: 'not_rendered', render_path: null, render_url: null, error_message: null });
     }
   }
   if (toRenderIds.size === 0) {
@@ -29,9 +40,10 @@ export async function executeRenderStage({ db, jobId, jobDir, act, registerChild
   }
 
   const plan = await computeResourcePlan();
+  const sourceMeta = latestJob.source_path ? await probeMedia(latestJob.source_path, { onChild: registerChild }).catch(() => null) : null;
   const reframeMode = latestJob.reframe_mode || 'blur_fit';
   const cropPlans = new Map();
-  const needsFraming = reframeMode === 'dynamic_crop' && Number(latestJob.video_width) > Number(latestJob.video_height || 0);
+  const needsFraming = (reframeMode === 'dynamic_crop' || reframeMode === 'split_screen') && Number(latestJob.video_width) > Number(latestJob.video_height || 0);
 
   if (needsFraming && pendingClips.length > 0) {
     let framingDone = 0;
@@ -68,7 +80,7 @@ export async function executeRenderStage({ db, jobId, jobDir, act, registerChild
   let completedCount = targetClips.length - pendingClips.length;
   let renderedCount = completedCount;
   for (const c of targetClips) {
-    if (c.render_status === 'rendered' && c.render_path && fs.existsSync(c.render_path)) clipRatios.set(c.id, 1);
+    if (reusableIds.has(c.id)) clipRatios.set(c.id, 1);
   }
   const failures = [];
   let firstError = null;
@@ -100,6 +112,7 @@ export async function executeRenderStage({ db, jobId, jobDir, act, registerChild
           clip,
           clipsDir,
           cropPlan: cropPlans.get(clip.id) || null,
+          sourceMeta,
           onChild: registerChild,
           abortCheck: () => Boolean(act.cancelled || act.pauseRequested),
           logTag: 'render-stage',
@@ -116,7 +129,7 @@ export async function executeRenderStage({ db, jobId, jobDir, act, registerChild
         }
         clipRatios.set(clip.id, 1);
         clipSpeeds.delete(clip.id);
-        updateClipRenderState(db, clip.id, { render_status: 'rendered', render_path: res.finalPath, render_url: res.publicUrl, error_message: null });
+        updateClipRenderState(db, clip.id, { render_status: 'rendered', render_path: res.finalPath, render_url: res.publicUrl, error_message: null, render_check: res.renderCheck || null, render_checksum: res.checksum || null });
         renderedCount++;
       } catch (err) {
         if (act.cancelled || act.pauseRequested) {

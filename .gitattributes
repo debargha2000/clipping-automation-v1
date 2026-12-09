@@ -1,0 +1,15 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+*.mp4 binary
+*.mkv binary
+*.webm binary
+*.mov binary
+*.wav binary
+*.mp3 binary
+*.m4a binary
+*.png binary
+*.jpg binary
+*.db binary
+*.sqlite binary

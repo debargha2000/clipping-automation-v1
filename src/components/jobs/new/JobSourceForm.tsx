@@ -16,6 +16,8 @@ export function JobSourceForm({
   onUrlChange,
   authorized,
   onAuthorizedChange,
+  autoDeleteSource,
+  onAutoDeleteSourceChange,
   title,
   onTitleChange,
 }: {
@@ -27,6 +29,8 @@ export function JobSourceForm({
   onUrlChange: (v: string) => void;
   authorized: boolean;
   onAuthorizedChange: (v: boolean) => void;
+  autoDeleteSource: boolean;
+  onAutoDeleteSourceChange: (v: boolean) => void;
   title: string;
   onTitleChange: (v: string) => void;
 }) {
@@ -90,6 +94,15 @@ export function JobSourceForm({
               onChange={e => onAuthorizedChange(e.target.checked)}
             />
             <span>I own this video or have explicit permission to download and clip it.</span>
+          </label>
+          <label className="flex items-start gap-2.5 text-xs text-[var(--color-ink-mute)] cursor-pointer">
+            <input
+              type="checkbox"
+              className="mt-0.5 accent-[var(--color-accent)]"
+              checked={autoDeleteSource}
+              onChange={e => onAutoDeleteSourceChange(e.target.checked)}
+            />
+            <span>Auto-delete downloaded source file after packaging (keeps transcript, signals, subtitles &amp; rendered MP4s).</span>
           </label>
         </div>
       )}

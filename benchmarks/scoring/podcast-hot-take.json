@@ -1,0 +1,2573 @@
+{
+  "durationSec": 240,
+  "preset": "podcast",
+  "targetCount": 2,
+  "segments": [
+    {
+      "start_sec": 0,
+      "end_sec": 6,
+      "text": "So um yeah that is kind of what happened next anyway."
+    },
+    {
+      "start_sec": 8,
+      "end_sec": 14,
+      "text": "So um yeah that is kind of what happened next anyway."
+    },
+    {
+      "start_sec": 16,
+      "end_sec": 22,
+      "text": "So um yeah that is kind of what happened next anyway."
+    },
+    {
+      "start_sec": 24,
+      "end_sec": 30,
+      "text": "So um yeah that is kind of what happened next anyway."
+    },
+    {
+      "start_sec": 32,
+      "end_sec": 38,
+      "text": "So um yeah that is kind of what happened next anyway."
+    },
+    {
+      "start_sec": 40,
+      "end_sec": 46,
+      "text": "So um yeah that is kind of what happened next anyway."
+    },
+    {
+      "start_sec": 48,
+      "end_sec": 54,
+      "text": "So um yeah that is kind of what happened next anyway."
+    },
+    {
+      "start_sec": 56,
+      "end_sec": 62,
+      "text": "So um yeah that is kind of what happened next anyway."
+    },
+    {
+      "start_sec": 64,
+      "end_sec": 70,
+      "text": "So um yeah that is kind of what happened next anyway."
+    },
+    {
+      "start_sec": 72,
+      "end_sec": 78,
+      "text": "So um yeah that is kind of what happened next anyway."
+    },
+    {
+      "start_sec": 80,
+      "end_sec": 86,
+      "text": "So um yeah that is kind of what happened next anyway."
+    },
+    {
+      "start_sec": 88,
+      "end_sec": 94,
+      "text": "Honestly everyone thinks grind is the answer but the truth is different."
+    },
+    {
+      "start_sec": 94.5,
+      "end_sec": 100,
+      "text": "The best advice is always start smaller than you think and never stop!"
+    },
+    {
+      "start_sec": 100.5,
+      "end_sec": 106,
+      "text": "That is the secret to consistency nobody tells you."
+    },
+    {
+      "start_sec": 104,
+      "end_sec": 110,
+      "text": "So um yeah that is kind of what happened next anyway."
+    },
+    {
+      "start_sec": 112,
+      "end_sec": 118,
+      "text": "So um yeah that is kind of what happened next anyway."
+    },
+    {
+      "start_sec": 120,
+      "end_sec": 126,
+      "text": "So um yeah that is kind of what happened next anyway."
+    },
+    {
+      "start_sec": 128,
+      "end_sec": 134,
+      "text": "So um yeah that is kind of what happened next anyway."
+    },
+    {
+      "start_sec": 136,
+      "end_sec": 142,
+      "text": "So um yeah that is kind of what happened next anyway."
+    },
+    {
+      "start_sec": 144,
+      "end_sec": 150,
+      "text": "So um yeah that is kind of what happened next anyway."
+    },
+    {
+      "start_sec": 152,
+      "end_sec": 158,
+      "text": "So um yeah that is kind of what happened next anyway."
+    },
+    {
+      "start_sec": 160,
+      "end_sec": 166,
+      "text": "So um yeah that is kind of what happened next anyway."
+    },
+    {
+      "start_sec": 168,
+      "end_sec": 174,
+      "text": "So um yeah that is kind of what happened next anyway."
+    },
+    {
+      "start_sec": 176,
+      "end_sec": 182,
+      "text": "So um yeah that is kind of what happened next anyway."
+    },
+    {
+      "start_sec": 184,
+      "end_sec": 190,
+      "text": "So um yeah that is kind of what happened next anyway."
+    },
+    {
+      "start_sec": 192,
+      "end_sec": 198,
+      "text": "So um yeah that is kind of what happened next anyway."
+    },
+    {
+      "start_sec": 200,
+      "end_sec": 206,
+      "text": "So um yeah that is kind of what happened next anyway."
+    },
+    {
+      "start_sec": 208,
+      "end_sec": 214,
+      "text": "So um yeah that is kind of what happened next anyway."
+    },
+    {
+      "start_sec": 216,
+      "end_sec": 222,
+      "text": "So um yeah that is kind of what happened next anyway."
+    },
+    {
+      "start_sec": 224,
+      "end_sec": 230,
+      "text": "So um yeah that is kind of what happened next anyway."
+    },
+    {
+      "start_sec": 232,
+      "end_sec": 238,
+      "text": "So um yeah that is kind of what happened next anyway."
+    }
+  ],
+  "audioTimeline": [
+    {
+      "t": 0,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 1,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 2,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 3,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 4,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 5,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 6,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 7,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 8,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 9,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 10,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 11,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 12,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 13,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 14,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 15,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 16,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 17,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 18,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 19,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 20,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 21,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 22,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 23,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 24,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 25,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 26,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 27,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 28,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 29,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 30,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 31,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 32,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 33,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 34,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 35,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 36,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 37,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 38,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 39,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 40,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 41,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 42,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 43,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 44,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 45,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 46,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 47,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 48,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 49,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 50,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 51,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 52,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 53,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 54,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 55,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 56,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 57,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 58,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 59,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 60,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 61,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 62,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 63,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 64,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 65,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 66,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 67,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 68,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 69,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 70,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 71,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 72,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 73,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 74,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 75,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 76,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 77,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 78,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 79,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 80,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 81,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 82,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 83,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 84,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 85,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 86,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 87,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 88,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 89,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 90,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 91,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 92,
+      "rms_db": -18,
+      "peak_db": -2
+    },
+    {
+      "t": 93,
+      "rms_db": -18,
+      "peak_db": -2
+    },
+    {
+      "t": 94,
+      "rms_db": -18,
+      "peak_db": -2
+    },
+    {
+      "t": 95,
+      "rms_db": -18,
+      "peak_db": -2
+    },
+    {
+      "t": 96,
+      "rms_db": -18,
+      "peak_db": -2
+    },
+    {
+      "t": 97,
+      "rms_db": -18,
+      "peak_db": -2
+    },
+    {
+      "t": 98,
+      "rms_db": -18,
+      "peak_db": -2
+    },
+    {
+      "t": 99,
+      "rms_db": -18,
+      "peak_db": -2
+    },
+    {
+      "t": 100,
+      "rms_db": -18,
+      "peak_db": -2
+    },
+    {
+      "t": 101,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 102,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 103,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 104,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 105,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 106,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 107,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 108,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 109,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 110,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 111,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 112,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 113,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 114,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 115,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 116,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 117,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 118,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 119,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 120,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 121,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 122,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 123,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 124,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 125,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 126,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 127,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 128,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 129,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 130,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 131,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 132,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 133,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 134,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 135,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 136,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 137,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 138,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 139,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 140,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 141,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 142,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 143,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 144,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 145,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 146,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 147,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 148,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 149,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 150,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 151,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 152,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 153,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 154,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 155,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 156,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 157,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 158,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 159,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 160,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 161,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 162,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 163,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 164,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 165,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 166,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 167,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 168,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 169,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 170,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 171,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 172,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 173,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 174,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 175,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 176,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 177,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 178,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 179,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 180,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 181,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 182,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 183,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 184,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 185,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 186,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 187,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 188,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 189,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 190,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 191,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 192,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 193,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 194,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 195,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 196,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 197,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 198,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 199,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 200,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 201,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 202,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 203,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 204,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 205,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 206,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 207,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 208,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 209,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 210,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 211,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 212,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 213,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 214,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 215,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 216,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 217,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 218,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 219,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 220,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 221,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 222,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 223,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 224,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 225,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 226,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 227,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 228,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 229,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 230,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 231,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 232,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 233,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 234,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 235,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 236,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 237,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 238,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 239,
+      "rms_db": -32,
+      "peak_db": -22
+    }
+  ],
+  "visualTimeline": [
+    {
+      "t": 0,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 1,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 2,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 3,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 4,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 5,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 6,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 7,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 8,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 9,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 10,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 11,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 12,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 13,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 14,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 15,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 16,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 17,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 18,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 19,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 20,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 21,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 22,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 23,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 24,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 25,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 26,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 27,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 28,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 29,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 30,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 31,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 32,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 33,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 34,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 35,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 36,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 37,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 38,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 39,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 40,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 41,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 42,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 43,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 44,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 45,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 46,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 47,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 48,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 49,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 50,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 51,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 52,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 53,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 54,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 55,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 56,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 57,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 58,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 59,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 60,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 61,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 62,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 63,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 64,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 65,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 66,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 67,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 68,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 69,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 70,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 71,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 72,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 73,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 74,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 75,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 76,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 77,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 78,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 79,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 80,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 81,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 82,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 83,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 84,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 85,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 86,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 87,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 88,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 89,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 90,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 91,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 92,
+      "mafd": 1.2,
+      "sceneScore": 12
+    },
+    {
+      "t": 93,
+      "mafd": 1.2,
+      "sceneScore": 12
+    },
+    {
+      "t": 94,
+      "mafd": 1.2,
+      "sceneScore": 12
+    },
+    {
+      "t": 95,
+      "mafd": 1.2,
+      "sceneScore": 12
+    },
+    {
+      "t": 96,
+      "mafd": 1.2,
+      "sceneScore": 12
+    },
+    {
+      "t": 97,
+      "mafd": 1.2,
+      "sceneScore": 12
+    },
+    {
+      "t": 98,
+      "mafd": 1.2,
+      "sceneScore": 12
+    },
+    {
+      "t": 99,
+      "mafd": 1.2,
+      "sceneScore": 12
+    },
+    {
+      "t": 100,
+      "mafd": 1.2,
+      "sceneScore": 12
+    },
+    {
+      "t": 101,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 102,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 103,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 104,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 105,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 106,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 107,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 108,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 109,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 110,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 111,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 112,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 113,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 114,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 115,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 116,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 117,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 118,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 119,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 120,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 121,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 122,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 123,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 124,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 125,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 126,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 127,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 128,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 129,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 130,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 131,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 132,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 133,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 134,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 135,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 136,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 137,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 138,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 139,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 140,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 141,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 142,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 143,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 144,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 145,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 146,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 147,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 148,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 149,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 150,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 151,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 152,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 153,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 154,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 155,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 156,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 157,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 158,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 159,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 160,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 161,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 162,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 163,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 164,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 165,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 166,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 167,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 168,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 169,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 170,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 171,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 172,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 173,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 174,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 175,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 176,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 177,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 178,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 179,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 180,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 181,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 182,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 183,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 184,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 185,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 186,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 187,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 188,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 189,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 190,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 191,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 192,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 193,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 194,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 195,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 196,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 197,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 198,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 199,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 200,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 201,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 202,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 203,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 204,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 205,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 206,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 207,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 208,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 209,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 210,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 211,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 212,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 213,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 214,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 215,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 216,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 217,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 218,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 219,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 220,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 221,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 222,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 223,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 224,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 225,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 226,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 227,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 228,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 229,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 230,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 231,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 232,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 233,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 234,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 235,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 236,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 237,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 238,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 239,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    }
+  ],
+  "heatmap": [],
+  "goldenWindows": [
+    {
+      "start_sec": 88,
+      "end_sec": 106
+    }
+  ]
+}

@@ -89,6 +89,7 @@ export default function NewJob() {
         source_type: sourceType,
         stream_url: sourceType === 'url' ? url.trim() : `local://${file?.name}`,
         source_path: sourcePath,
+        authorized: sourceType === 'url' ? authorized : undefined,
         title: title.trim() || (file ? file.name.replace(/\.[^.]+$/, '') : 'Untitled stream'),
         preset: values.preset,
         reframe_mode: values.reframeMode,
@@ -101,6 +102,7 @@ export default function NewJob() {
         source_quality: values.sourceQuality,
         subtitle_style: values.subtitleStyle,
         show_hook_banner: values.showHookBanner,
+        auto_delete_source: sourceType === 'url' ? values.autoDeleteSource : false,
         target_count: values.count,
       });
       nav(`/jobs/${id}`);
@@ -146,6 +148,8 @@ export default function NewJob() {
           onUrlChange={setUrl}
           authorized={authorized}
           onAuthorizedChange={setAuthorized}
+          autoDeleteSource={values.autoDeleteSource}
+          onAutoDeleteSourceChange={autoDeleteSource => patchValues({ autoDeleteSource })}
           title={title}
           onTitleChange={setTitle}
         />

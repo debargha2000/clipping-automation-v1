@@ -15,32 +15,58 @@ def _score_columns(rgb: np.ndarray, prev_luma: np.ndarray | None, sample_w: int,
     b = rgb[:, :, 2].astype(np.float32)
     luma = 0.299 * r + 0.587 * g + 0.114 * b
 
-    # Focus on upper-middle 8%..72% where faces, upper bodies, and gameplay subjects sit.
+    # Focus on upper-head/torso 8%..58% first so bottom HUDs/gameplay flashes distract less.
     y0 = max(0, int(sample_h * 0.08))
-    y1 = max(y0 + 1, int(sample_h * 0.72))
+    y1 = max(y0 + 1, int(sample_h * 0.62))
     roi_r, roi_g, roi_b = r[y0:y1], g[y0:y1], b[y0:y1]
 
-    # Simple skin-chroma + face-tone likelihood mask.
+    # Skin-chroma likelihood mask with luminance guard against flat colored UI overlays.
     mx = np.maximum(np.maximum(roi_r, roi_g), roi_b)
     mn = np.minimum(np.minimum(roi_r, roi_g), roi_b)
     skin = (
-        (roi_r > 80.0) & (roi_g > 35.0) & (roi_b > 20.0) &
+        (roi_r > 75.0) & (roi_g > 35.0) & (roi_b > 20.0) &
         ((mx - mn) > 12.0) & (roi_r > roi_g) & (roi_r > roi_b) & (np.abs(roi_r - roi_g) > 10.0)
     ).astype(np.float32)
     skin_col = skin.mean(axis=0)
 
     if prev_luma is not None:
         diff = np.abs(luma[y0:y1] - prev_luma[y0:y1])
-        shot_change = float(diff.mean()) / 255.0
+        shot_change = float(np.abs(luma - prev_luma).mean()) / 255.0
         motion_col = (diff.mean(axis=0) / 255.0)
     else:
         shot_change = 0.0
         motion_col = np.zeros(sample_w, dtype=np.float32)
 
-    # Slight vertical gradient edge proxy so non-blank areas beat empty walls when motion pauses.
     gx = np.abs(np.diff(luma[y0:y1], axis=1, prepend=luma[y0:y1, :1])).mean(axis=0) / 255.0
-    salience = (motion_col * 3.0) + (skin_col * 0.55) + (gx * 0.25)
-    return salience, luma, shot_change
+    # Weight skin + localized torso/face edges higher relative to transient screen motion flashes.
+    salience = (motion_col * 2.2) + (skin_col * 1.15) + (gx * 0.45)
+
+    # Full-frame skin + texture maps to score the 4 corner webcam quadrants reliably.
+    full_mx = np.maximum(np.maximum(r, g), b)
+    full_mn = np.minimum(np.minimum(r, g), b)
+    full_skin = (
+        (r > 75.0) & (g > 35.0) & (b > 20.0) &
+        ((full_mx - full_mn) > 12.0) & (r > g) & (r > b) & (np.abs(r - g) > 10.0)
+    ).astype(np.float32)
+    full_motion = (np.abs(luma - prev_luma) / 255.0) if prev_luma is not None else np.zeros_like(luma)
+    return salience, luma, shot_change, full_skin, full_motion
+
+
+def _detect_webcam_corner(corner_scores: dict[str, list[float]]) -> dict | None:
+    medians = {k: float(np.median(v)) if v else 0.0 for k, v in corner_scores.items()}
+    best_key = max(medians, key=lambda k: medians[k])
+    best_val = medians[best_key]
+    others = sorted(v for k, v in medians.items() if k != best_key)
+    second_val = others[-1] if others else 0.0
+    if best_val < 0.04 or best_val < second_val * 1.25:
+        return None
+    mapping = {
+        "tl": {"x": 0.0, "y": 0.0, "w": 0.32, "h": 0.36},
+        "tr": {"x": 0.68, "y": 0.0, "w": 0.32, "h": 0.36},
+        "bl": {"x": 0.0, "y": 0.64, "w": 0.32, "h": 0.36},
+        "br": {"x": 0.68, "y": 0.64, "w": 0.32, "h": 0.36},
+    }
+    return mapping.get(best_key)
 
 
 def analyze_framing(video_path: str, start_sec: float, duration_sec: float) -> dict:
@@ -71,11 +97,15 @@ def analyze_framing(video_path: str, start_sec: float, duration_sec: float) -> d
             container.seek(int(seek_t * av.time_base), any_frame=False, backward=True)
 
         raw_samples: list[tuple[float, float, bool]] = []
+        corner_scores: dict[str, list[float]] = {"tl": [], "tr": [], "bl": [], "br": []}
         bimodal_hits = 0
         prev_luma = None
         last_sampled_pts = -999.0
         est_fps = max(1.0, float(vstream.average_rate or 30))
         frame_idx = 0
+
+        cw = max(8, int(round(sample_w * 0.30)))
+        ch = max(8, int(round(sample_h * 0.34)))
 
         for frame in container.decode(video=0):
             frame_idx += 1
@@ -92,8 +122,19 @@ def analyze_framing(video_path: str, start_sec: float, duration_sec: float) -> d
             last_sampled_pts = pts
 
             rgb = frame.reformat(width=sample_w, height=sample_h, format="rgb24").to_ndarray()
-            sal_col, luma, shot_change = _score_columns(rgb, prev_luma, sample_w, sample_h)
+            sal_col, luma, shot_change, full_skin, full_motion = _score_columns(rgb, prev_luma, sample_w, sample_h)
             prev_luma = luma
+
+            quads = {
+                "tl": (0, ch, 0, cw),
+                "tr": (0, ch, sample_w - cw, sample_w),
+                "bl": (sample_h - ch, sample_h, 0, cw),
+                "br": (sample_h - ch, sample_h, sample_w - cw, sample_w),
+            }
+            for qk, (qy0, qy1, qx0, qx1) in quads.items():
+                sk = float(np.mean(full_skin[qy0:qy1, qx0:qx1]))
+                mot = float(np.mean(full_motion[qy0:qy1, qx0:qx1]))
+                corner_scores[qk].append(sk * 1.6 + mot * 0.5)
 
             # Slide window across valid crop positions [0 .. sample_w - win_cols].
             csum = np.concatenate([[0.0], np.cumsum(sal_col)])
@@ -142,10 +183,12 @@ def analyze_framing(video_path: str, start_sec: float, duration_sec: float) -> d
 
     dual_speaker = (bimodal_hits / float(len(raw_samples))) >= 0.42 and (src_w / float(max(1, src_h))) >= 1.55
     median_x = round(float(np.median(all_x)), 3) if all_x else 0.5
+    webcam_box = _detect_webcam_corner(corner_scores)
     return {
         "keyframes": keyframes or [{"t": 0.0, "x": median_x, "cut": False}],
         "medianX": median_x,
         "dualSpeaker": bool(dual_speaker),
+        "webcamBox": webcam_box,
     }
 
 

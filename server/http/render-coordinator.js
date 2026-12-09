@@ -2,8 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getClipById, getJobBundle, updateClipRenderState } from '../db/repositories.js';
 import { killProcessTree } from '../infra/process.js';
-import { prepareClipSubtitles } from '../pipeline/media.js';
-import { ACTIVE_CLIP_RENDERS } from '../pipeline/queue.js';
+import { analyzeDynamicCrop } from '../pipeline/framing.js';
+import { prepareClipSubtitles, probeMedia } from '../pipeline/media.js';
+import { ACTIVE_CLIP_RENDERS, runWithConcurrencyPool } from '../pipeline/queue.js';
+import { computeResourcePlan } from '../pipeline/resources.js';
 import { renderAndPromoteClip } from '../pipeline/stages/render-clip.js';
 
 export function createRenderCoordinator({ db, dirs }) {
@@ -35,7 +37,7 @@ export function createRenderCoordinator({ db, dirs }) {
     });
   }
 
-  async function renderSingleClipTracked(clipId, snapshot = null) {
+  async function renderSingleClipTracked(clipId, snapshot = null, { cropPlan = null, sourceMeta = null } = {}) {
     const existingEntry = renderingClips.get(clipId);
     if ((existingEntry && !existingEntry.queued) || ACTIVE_CLIP_RENDERS.has(clipId)) return;
     if (disposed || existingEntry?.aborted || (existingEntry && abortedBatchRenders.has(existingEntry.jobId))) {
@@ -78,6 +80,8 @@ export function createRenderCoordinator({ db, dirs }) {
         clipsDir,
         jobsDir: dirs.jobsDir,
         transcript: bundle.transcript,
+        cropPlan,
+        sourceMeta,
         abortCheck: () => disposed || state.aborted || !safeDb(() => getClipById(db, clip.id)),
         logTag: 'coordinator',
         onChild: child => {
@@ -94,6 +98,8 @@ export function createRenderCoordinator({ db, dirs }) {
         render_path: res.finalPath,
         render_url: res.publicUrl,
         error_message: null,
+        render_check: res.renderCheck || null,
+        render_checksum: res.checksum || null,
       }));
     } catch (err) {
       restoreClipState(clip.id, prevStatus, prevPath, prevUrl, state.aborted ? null : (err?.message || 'Render failed'));
@@ -121,12 +127,40 @@ export function createRenderCoordinator({ db, dirs }) {
     const prevChain = jobRenderChains.get(jobId) || Promise.resolve();
     const run = prevChain.catch(() => {}).then(async () => {
       try {
-        for (const id of ids) {
-          if (disposed || abortedBatchRenders.has(jobId) || !safeDb(() => db.prepare('SELECT id FROM jobs WHERE id = ?').get(jobId))) {
-            break;
-          }
-          await renderSingleClipTracked(id, prevSnapshot.get(id) || null);
+        const plan = await computeResourcePlan();
+        const bundle = safeDb(() => getJobBundle(db, jobId, { includeTranscript: false, includeRuns: false }));
+        const job = bundle?.job;
+        const sourceMeta = job?.source_path && fs.existsSync(job.source_path)
+          ? await probeMedia(job.source_path).catch(() => null)
+          : null;
+        const cropPlans = new Map();
+        const needsFraming = (job?.reframe_mode === 'dynamic_crop' || job?.reframe_mode === 'split_screen') && Number(job.video_width) > Number(job.video_height || 0);
+        if (needsFraming && ids.length > 1 && sourceMeta) {
+          const clipMap = new Map((bundle.clips || []).map(c => [c.id, c]));
+          await runWithConcurrencyPool(ids, plan.framingWorkers || 4, async id => {
+            if (disposed || abortedBatchRenders.has(jobId)) return;
+            const c = clipMap.get(id);
+            if (!c) return;
+            cropPlans.set(id, await analyzeDynamicCrop({
+              sourcePath: job.source_path,
+              startSec: Math.max(0, Number(c.start_sec)),
+              durationSec: Math.max(1, Number(c.end_sec) - Math.max(0, Number(c.start_sec))),
+              videoWidth: job.video_width,
+              videoHeight: job.video_height,
+            }));
+          });
         }
+
+        const concurrency = Math.max(1, plan.renderWorkers || 1);
+        await runWithConcurrencyPool(ids, concurrency, async id => {
+          if (disposed || abortedBatchRenders.has(jobId) || !safeDb(() => db.prepare('SELECT id FROM jobs WHERE id = ?').get(jobId))) {
+            return;
+          }
+          await renderSingleClipTracked(id, prevSnapshot.get(id) || null, {
+            cropPlan: cropPlans.get(id) || null,
+            sourceMeta,
+          });
+        });
       } finally {
         for (const id of ids) {
           const st = renderingClips.get(id);

@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "generatedAt": "2026-12-08T12:10:36.873Z",
+  "kind": "synthetic-labeled-corpus",
+  "disclaimer": "Synthetic labels by construction (Windows speech synthesis + FFmpeg degradations + hand-authored golden windows). Not human-recorded ground truth; use as a held-out regression set, not real-world accuracy evidence.",
+  "transcription": {
+    "dir": "transcription",
+    "cases": [
+      {
+        "file": "clean-gaming.wav",
+        "reference": "clean-gaming.txt",
+        "method": "synthetic-clean"
+      },
+      {
+        "file": "clean-podcast.wav",
+        "reference": "clean-podcast.txt",
+        "method": "synthetic-clean"
+      },
+      {
+        "file": "clean-tutorial.wav",
+        "reference": "clean-tutorial.txt",
+        "method": "synthetic-clean"
+      },
+      {
+        "file": "degraded-noise.wav",
+        "reference": "degraded-noise.txt",
+        "method": "pink-noise-mix"
+      },
+      {
+        "file": "degraded-tempo.wav",
+        "reference": "degraded-tempo.txt",
+        "method": "atempo=1.25"
+      },
+      {
+        "file": "degraded-lowpass.wav",
+        "reference": "degraded-lowpass.txt",
+        "method": "lowpass=1200Hz"
+      }
+    ]
+  },
+  "scoring": {
+    "dir": "scoring",
+    "cases": [
+      "gaming-comeback.json",
+      "podcast-hot-take.json",
+      "reaction-burst.json"
+    ]
+  }
+}

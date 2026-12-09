@@ -18,6 +18,7 @@ export function applySchema(db) {
       source_quality TEXT NOT NULL DEFAULT '1080',
       subtitle_style TEXT NOT NULL DEFAULT 'karaoke',
       show_hook_banner INTEGER NOT NULL DEFAULT 1,
+      auto_delete_source INTEGER NOT NULL DEFAULT 0,
       target_count INTEGER NOT NULL DEFAULT 6,
       status TEXT NOT NULL DEFAULT 'queued',
       current_stage TEXT NOT NULL DEFAULT 'ingest',
@@ -79,6 +80,8 @@ export function applySchema(db) {
       render_status TEXT NOT NULL DEFAULT 'queued',
       render_path TEXT,
       render_url TEXT,
+      render_check_json TEXT,
+      render_checksum TEXT,
       subtitle_path TEXT,
       error_message TEXT,
       created_at TEXT NOT NULL
@@ -148,6 +151,7 @@ export function applySchema(db) {
   ensureCol('jobs', 'source_quality', "TEXT NOT NULL DEFAULT '1080'");
   ensureCol('jobs', 'subtitle_style', "TEXT NOT NULL DEFAULT 'karaoke'");
   ensureCol('jobs', 'show_hook_banner', 'INTEGER NOT NULL DEFAULT 1');
+  ensureCol('jobs', 'auto_delete_source', 'INTEGER NOT NULL DEFAULT 0');
   if (ensureCol('jobs', 'progress_pct', 'INTEGER NOT NULL DEFAULT 0')) {
     db.exec(`UPDATE jobs SET progress_pct = 100 WHERE status = 'done';`);
   }
@@ -156,6 +160,8 @@ export function applySchema(db) {
   }
   ensureCol('clips', 'batch_index', 'INTEGER NOT NULL DEFAULT 1');
   ensureCol('clips', 'excerpt', "TEXT NOT NULL DEFAULT ''");
+  ensureCol('clips', 'render_check_json', 'TEXT');
+  ensureCol('clips', 'render_checksum', 'TEXT');
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_jobs_source_key ON jobs(source_key);
     CREATE INDEX IF NOT EXISTS idx_clips_batch ON clips(job_id, batch_index, score DESC);

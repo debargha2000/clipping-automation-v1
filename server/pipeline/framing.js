@@ -77,12 +77,32 @@ export async function resolveVideoDecodeArgs() {
   const pref = getConfig().media.encoder;
   if (pref === 'cpu') return [];
   const hw = await probeHardwareCapabilities();
-  return hw.hasCudaDecode && hw.hasNvenc ? ['-hwaccel', 'cuda'] : [];
+  if (hw.hasCudaDecode && hw.hasNvenc) return ['-hwaccel', 'cuda'];
+  return [];
 }
 
 export function resolveCpuFallbackArgs(renderThreads = 0) {
   const threadFlags = renderThreads > 0 ? ['-threads', String(renderThreads)] : [];
   return ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '22', '-pix_fmt', 'yuv420p', ...threadFlags];
+}
+
+async function probeNvencSupport(ffmpeg) {
+  const probeAq = await runProcess(ffmpeg, [
+    '-hide_banner', '-v', 'error',
+    '-f', 'lavfi', '-i', 'color=c=black:s=256x256:duration=0.2',
+    '-frames:v', '1',
+    '-c:v', 'h264_nvenc', '-preset', 'p4', '-spatial-aq', '1', '-temporal-aq', '1', '-f', 'null', '-',
+  ], { timeoutMs: 8000 }).catch(() => null);
+  if (probeAq?.code === 0) return { mode: 'nvenc', aq: true };
+
+  const probeBasic = await runProcess(ffmpeg, [
+    '-hide_banner', '-v', 'error',
+    '-f', 'lavfi', '-i', 'color=c=black:s=256x256:duration=0.2',
+    '-frames:v', '1',
+    '-c:v', 'h264_nvenc', '-preset', 'p4', '-f', 'null', '-',
+  ], { timeoutMs: 8000 }).catch(() => null);
+  if (probeBasic?.code === 0) return { mode: 'nvenc', aq: false };
+  return null;
 }
 
 export async function resolveVideoEncoderArgs({ renderThreads = 0 } = {}) {
@@ -95,34 +115,33 @@ export async function resolveVideoEncoderArgs({ renderThreads = 0 } = {}) {
     if (!_hwEncoderPromise) {
       _hwEncoderPromise = (async () => {
         const { ffmpeg } = resolveBinaries();
-        if (!ffmpeg) return 'cpu';
+        if (!ffmpeg) return { mode: 'cpu', aq: false };
         const hw = await probeHardwareCapabilities();
         if (hw.hasNvenc || pref === 'nvenc') {
-          try {
-            const res = await runProcess(ffmpeg, [
-              '-hide_banner', '-v', 'error',
-              '-f', 'lavfi', '-i', 'color=c=black:s=256x256:duration=0.2',
-              '-frames:v', '1',
-              '-c:v', 'h264_nvenc', '-preset', 'p4', '-f', 'null', '-',
-            ], { timeoutMs: 8000 });
-            if (res.code === 0) return 'nvenc';
-          } catch {}
+          const nv = await probeNvencSupport(ffmpeg);
+          if (nv) return nv;
         }
-        return hw.hasAmf ? 'amf' : 'cpu';
-      })().then(mode => {
-        _hwEncoderCache = mode;
+        if (hw.hasAmf) return { mode: 'amf', aq: false };
+        if (hw.hasQsv) return { mode: 'qsv', aq: false };
+        return { mode: 'cpu', aq: false };
+      })().then(info => {
+        _hwEncoderCache = info;
         _hwEncoderPromise = null;
-        return mode;
+        return info;
       });
     }
     await _hwEncoderPromise;
   }
 
-  if (_hwEncoderCache === 'nvenc' || pref === 'nvenc') {
-    return ['-c:v', 'h264_nvenc', '-preset', 'p4', '-rc', 'vbr', '-cq', '22', '-b:v', '0', '-pix_fmt', 'yuv420p', ...threadFlags];
+  if (_hwEncoderCache?.mode === 'nvenc' || pref === 'nvenc') {
+    const aqFlags = _hwEncoderCache?.aq ? ['-spatial-aq', '1', '-temporal-aq', '1'] : [];
+    return ['-c:v', 'h264_nvenc', '-preset', 'p4', '-rc', 'vbr', '-cq', '22', ...aqFlags, '-b:v', '0', '-pix_fmt', 'yuv420p', ...threadFlags];
   }
-  if (_hwEncoderCache === 'amf') {
+  if (_hwEncoderCache?.mode === 'amf') {
     return ['-c:v', 'h264_amf', '-quality', 'speed', '-rc', 'cqp', '-qp_i', '21', '-qp_p', '22', '-pix_fmt', 'yuv420p', ...threadFlags];
+  }
+  if (_hwEncoderCache?.mode === 'qsv') {
+    return ['-c:v', 'h264_qsv', '-preset', 'faster', '-global_quality', '22', '-pix_fmt', 'yuv420p', ...threadFlags];
   }
   return cpuArgs;
 }

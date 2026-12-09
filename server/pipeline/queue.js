@@ -1,5 +1,6 @@
-import { updateJob } from '../db/repositories.js';
+import { updateClipRenderState, updateJob } from '../db/repositories.js';
 import { killProcessTree } from '../infra/process.js';
+import { isReusableRenderedOutput } from './rendered-output-check.js';
 import { computeResourcePlan } from './resources.js';
 
 const WAIT_QUEUE = [];
@@ -45,7 +46,7 @@ function releaseRenderSlot() {
 }
 
 export async function serializeRenderTask(fn) {
-  const plan = await computeResourcePlan();
+  const plan = await computeResourcePlan({ activeJobs: Math.max(1, ACTIVE.size) });
   const limit = Math.max(1, plan.renderWorkers || 1);
   if (_activeRenderCount >= limit) {
     await new Promise(resolve => _renderWaiters.push(resolve));
@@ -153,6 +154,41 @@ export function recoverInterruptedJobs(db) {
     WHERE render_status = 'rendering'
   `).run();
   return db.prepare(`SELECT id FROM jobs WHERE status = 'queued' ORDER BY created_at ASC`).all().map(r => r.id);
+}
+
+/**
+ * Re-verify rendered outputs recorded in the DB (probe + stored checksum when present).
+ * Clips failing integrity are demoted to not_rendered so they are re-rendered instead of served.
+ */
+export async function verifyRecoveredRenderedOutputs(db, { concurrency = 4 } = {}) {
+  const rows = db.prepare(`
+    SELECT id, render_path, render_checksum, duration_sec
+    FROM clips
+    WHERE render_status = 'rendered' AND render_path IS NOT NULL
+  `).all();
+  let verified = 0;
+  let demoted = 0;
+  await runWithConcurrencyPool(rows, concurrency, async row => {
+    const result = await isReusableRenderedOutput({
+      render_status: 'rendered',
+      render_path: row.render_path,
+      duration_sec: row.duration_sec,
+      render_checksum: row.render_checksum,
+    });
+    if (result.ok) {
+      verified++;
+      return;
+    }
+    try {
+      updateClipRenderState(db, row.id, {
+        render_status: 'not_rendered', render_path: null, render_url: null, error_message: null,
+      });
+      demoted++;
+    } catch {
+      // DB may be closing during shutdown; the next render-stage reuse check will also catch this.
+    }
+  });
+  return { checked: rows.length, verified, demoted };
 }
 
 export function enqueueJob(db, jobId, { fromStage = null, resume = false } = {}) {

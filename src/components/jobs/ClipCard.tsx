@@ -17,6 +17,7 @@ import { ClipTrimControls } from './card/ClipTrimControls';
 export function ClipCard({
   jobId,
   clip,
+  selected = false,
   maxDurationSec,
   rerendering,
   onUpdate,
@@ -26,6 +27,7 @@ export function ClipCard({
 }: {
   jobId: string;
   clip: Clip;
+  selected?: boolean;
   maxDurationSec: number;
   rerendering: boolean;
   onUpdate: (p: Partial<Clip>) => void;
@@ -56,7 +58,7 @@ export function ClipCard({
   const canRenderNow = clip.render_status === 'not_rendered' || clip.render_status === 'failed';
 
   return (
-    <div className="card overflow-hidden flex flex-col">
+    <div className={`card overflow-hidden flex flex-col ${selected ? 'ring-2 ring-[var(--color-accent)]' : ''}`}>
       <ClipMediaPane
         jobId={jobId}
         clip={clip}

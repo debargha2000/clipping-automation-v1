@@ -4,21 +4,43 @@ import { AlertTriangle, Captions, CheckCircle2, Cpu, Database, HardDrive, Loader
 import { LoadingCard, StatCard, StatusChip } from '../components/ui/Primitives';
 import { ErrorBanner } from '../components/ui/StatusBanner';
 import { usePolling } from '../hooks/usePolling';
-import { errMsg, fetchAllStorage, fetchHealth, formatBytes, type HealthInfo, type StorageOverview } from '../lib/api';
+import { errMsg, fetchAllStorage, fetchBackups, fetchHealth, formatBytes, createBackupRequest, type BackupSnapshotInfo, type HealthInfo, type StorageOverview } from '../lib/api';
 
 export default function Setup() {
   const [health, setHealth] = useState<HealthInfo | null>(null);
   const [storage, setStorage] = useState<StorageOverview | null>(null);
+  const [backups, setBackups] = useState<BackupSnapshotInfo[]>([]);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [backupNotice, setBackupNotice] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
   const loadHealth = useCallback(() => {
     fetchHealth().then(setHealth).catch(() => {});
   }, []);
 
+  const loadBackups = useCallback(() => {
+    fetchBackups().then(r => setBackups(r.backups || [])).catch(() => {});
+  }, []);
+
   useEffect(() => {
     fetchHealth().then(setHealth).catch(e => setErr(errMsg(e)));
     fetchAllStorage().then(setStorage).catch(() => {});
-  }, []);
+    loadBackups();
+  }, [loadBackups]);
+
+  async function runSnapshotBackup() {
+    setBackupBusy(true);
+    setBackupNotice(null);
+    try {
+      const res = await createBackupRequest(true);
+      setBackupNotice(`Snapshot saved to ${res.destDir}`);
+      loadBackups();
+    } catch (e: unknown) {
+      setErr(errMsg(e));
+    } finally {
+      setBackupBusy(false);
+    }
+  }
 
   usePolling(loadHealth, Boolean(health?.hermes?.probing), 3000);
 
@@ -123,6 +145,34 @@ export default function Setup() {
           )}
         </section>
       )}
+
+      <section className="card p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="serif text-2xl text-[var(--color-ink)]">Snapshots &amp; Backups</div>
+            <div className="text-xs mono text-[var(--color-ink-dim)] mt-1">
+              Creates a WAL-consistent SQLite snapshot + jobs/uploads copy in sibling <span className="mono">clipsmith-backups/</span>.
+            </div>
+          </div>
+          <button type="button" className="btn btn-primary text-xs py-1.5 px-3" disabled={backupBusy} onClick={() => { void runSnapshotBackup(); }}>
+            {backupBusy ? <Loader2 size={12} className="animate-spin" /> : <Database size={12} />}
+            {backupBusy ? 'Snapshotting…' : 'Create backup snapshot'}
+          </button>
+        </div>
+        {backupNotice && <div className="text-xs mono text-[var(--color-accent)]">{backupNotice}</div>}
+        {backups.length > 0 && (
+          <div className="divide-y divide-[var(--color-line)] border border-[var(--color-line)] rounded-lg overflow-hidden text-xs mono">
+            {backups.slice(0, 6).map(b => (
+              <div key={b.name} className="px-4 py-2 flex flex-wrap items-center justify-between gap-2 bg-[#0d1016]">
+                <span className="text-[var(--color-ink)]">{b.name}</span>
+                <span className="text-[var(--color-ink-dim)]">
+                  DB {formatBytes(b.manifest.db?.bytes || 0)} · jobs {formatBytes(b.manifest.jobs?.bytes || 0)}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
 
       <section className="card p-6 space-y-3 text-sm text-[var(--color-ink-dim)] leading-relaxed">
         <div className="serif text-2xl text-[var(--color-ink)]">Credentials, costs &amp; limitations</div>

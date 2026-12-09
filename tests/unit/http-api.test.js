@@ -482,3 +482,62 @@ test('render coordinator abortJobRenders restores queued clips without leaving r
     try { fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch {}
   }
 });
+
+test('Phase 4 mutable review flip, bulk-triage, feedback import, and preview proxy transcode', async () => {
+  await withIsolatedApp('clipsmith-phase4-', async ({ base, db, tmpRoot }) => {
+    const { ffmpeg } = await import('../../server/paths.js').then(m => m.resolveBinaries());
+    assert.ok(ffmpeg, 'ffmpeg required for preview test');
+    const srcPath = path.join(tmpRoot, 'tiny.mkv');
+    const { runProcess } = await import('../../server/hermes.js');
+    const gen = await runProcess(ffmpeg, [
+      '-y', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=25:d=4',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:duration=4',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-c:a', 'aac', srcPath,
+    ]);
+    assert.equal(gen.code, 0);
+
+    const b = createJobRecord(db, {
+      source_type: 'file', stream_url: '', source_path: srcPath, title: 'Triage Job', target_count: 4,
+    });
+    updateJob(db, b.job.id, { status: 'done', current_stage: 'package', duration_sec: 4 });
+    const [c1, c2, c3] = replaceClips(db, b.job.id, [
+      { start_sec: 0, end_sec: 2, duration_sec: 2, start_label: '0:00', end_label: '0:02', hook: 'Clip Alpha', caption: 'c1', rationale: 'r', tags: ['clutch_play'], score: 90, base_score: 90, feedback_boost: 0, render_status: 'not_rendered' },
+      { start_sec: 1, end_sec: 3, duration_sec: 2, start_label: '0:01', end_label: '0:03', hook: 'Clip Beta', caption: 'c2', rationale: 'r', tags: ['hot_take'], score: 75, base_score: 75, feedback_boost: 0, render_status: 'not_rendered' },
+      { start_sec: 2, end_sec: 4, duration_sec: 2, start_label: '0:02', end_label: '0:04', hook: 'Clip Gamma', caption: 'c3', rationale: 'r', tags: ['tutorial_tip'], score: 50, base_score: 50, feedback_boost: 0, render_status: 'not_rendered' },
+    ]);
+
+    // 1) Mutable decision flip approved -> rejected applies corrective learning update
+    await fetch(`${base}/api/clips`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: c1.id, status: 'approved' }) });
+    const wAfterApprove = db.prepare('SELECT weight FROM hermes_memory WHERE tag = ?').get('clutch_play').weight;
+    const flipRes = await (await fetch(`${base}/api/clips`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: c1.id, status: 'rejected', rejection_reason: 'Flip' }) })).json();
+    assert.ok(flipRes.learningUpdates > 0, 'flipping approved -> rejected must trigger corrective feedback update');
+    const wAfterFlip = db.prepare('SELECT weight FROM hermes_memory WHERE tag = ?').get('clutch_play').weight;
+    assert.ok(wAfterFlip < wAfterApprove, 'reversing approval should decrease learned tag weight');
+
+    // 2) Bulk triage rejects pending < 65 (c3) and approves top 1 (c2)
+    const rejRes = await (await fetch(`${base}/api/clips/bulk-triage`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ job_id: b.job.id, action: 'reject_below', min_score: 65 }),
+    })).json();
+    assert.equal(rejRes.changed, 1);
+    const appRes = await (await fetch(`${base}/api/clips/bulk-triage`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ job_id: b.job.id, action: 'approve_top_n', count: 1 }),
+    })).json();
+    assert.equal(appRes.changed, 1);
+
+    // 3) Batch feedback metrics import
+    const impRes = await (await fetch(`${base}/api/feedback/import`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ job_id: b.job.id, items: [{ hook: 'Clip Beta', decision: 'metrics', views: 25000, retention_pct: 74, ctr_pct: 8.5, viewer_rating: 5 }] }),
+    })).json();
+    assert.equal(impRes.imported, 1);
+    assert.ok(impRes.updates > 0);
+
+    // 4) On-demand preview proxy transcodes non-MP4 source window cleanly
+    const prevRes = await fetch(`${base}/api/clips/${c2.id}/preview`);
+    assert.equal(prevRes.status, 200);
+    assert.equal(prevRes.headers.get('content-type'), 'video/mp4');
+    const bytes = await prevRes.arrayBuffer();
+    assert.ok(bytes.byteLength > 1000, 'Expected valid MP4 preview payload');
+    assert.ok(c3.id);
+  });
+});

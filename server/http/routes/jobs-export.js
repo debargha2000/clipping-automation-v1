@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import { ZipArchive } from 'archiver';
+import { updateClipRenderState } from '../../db/repositories.js';
+import { verifyStoredChecksum } from '../../pipeline/rendered-output-check.js';
 import { buildSrtPathFromAss } from '../../subtitles.js';
 import { BadRequestError } from '../errors.js';
 import { safeSlug, sendJson, serveVideoFile } from '../io.js';
@@ -26,7 +28,17 @@ export async function handleJobExportRoutes({ req, res, reqUrl, pathname, db }) 
         rendered = rendered.filter(c => Number(c.batch_index || 1) === bNum);
       }
     }
-    const selected = scope === 'approved' ? rendered.filter(c => c.status === 'approved') : rendered;
+    let selected = scope === 'approved' ? rendered.filter(c => c.status === 'approved') : rendered;
+    const integrityChecked = [];
+    for (const clip of selected) {
+      const integrity = await verifyStoredChecksum(clip);
+      if (!integrity.ok) {
+        updateClipRenderState(db, clip.id, { render_status: 'not_rendered', render_path: null, render_url: null, error_message: null });
+        continue;
+      }
+      integrityChecked.push(clip);
+    }
+    selected = integrityChecked;
     if (selected.length === 0) {
       throw new BadRequestError(
         scope === 'approved'

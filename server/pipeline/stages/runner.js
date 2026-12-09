@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { STAGE_KEYS } from '../../db/constants.js';
 import { getJobBundle, updateJob, updateStage } from '../../db/repositories.js';
-import { killProcessTree } from '../../infra/process.js';
+import { killProcessTree, removeFileSafeSync } from '../../infra/process.js';
 import { ensureDataDirs } from '../../paths.js';
 import { prepareClipSubtitles } from '../media.js';
 import { setPipelineExecutor } from '../queue.js';
@@ -146,10 +146,19 @@ export async function runJobPipeline(db, jobId, { fromStage = null, resume = fal
       updateStage(db, jobId, 'package', { progress: 50, note: 'Finalizing clip manifest & ZIP package…' });
       const { clips, job: latestJob } = getJobBundle(db, jobId, { includeTranscript: false, includeRuns: false });
       const ready = clips.filter(c => c.render_status === 'rendered').length;
+      const failed = clips.filter(c => c.render_status === 'failed').length;
       const onDemand = clips.filter(c => c.render_status === 'not_rendered').length;
+      let autoPrunedNote = '';
+      if (latestJob.auto_delete_source && latestJob.source_type === 'url' && latestJob.source_path && failed === 0 && ready > 0) {
+        const shared = db.prepare('SELECT COUNT(*) AS n FROM jobs WHERE source_path = ? AND id != ?').get(latestJob.source_path, jobId).n;
+        if (shared === 0 && fs.existsSync(latestJob.source_path) && removeFileSafeSync(latestJob.source_path)) {
+          updateJob(db, jobId, { source_path: null });
+          autoPrunedNote = ' (auto-deleted source download)';
+        }
+      }
       updateJob(db, jobId, { status: 'done', current_stage: 'package', clips_generated: clips.length, progress_pct: 100, error_message: null });
       if (clips.length === 0) return `No strong peaks met score >= ${latestJob.min_score ?? 55}. Lower min score or generate a fixed batch.`;
-      return `Packaged ${clips.length} peak reels (${ready} rendered MP4s${onDemand ? `, ${onDemand} ready on-demand` : ''}).`;
+      return `Packaged ${clips.length} peak reels (${ready} rendered MP4s${onDemand ? `, ${onDemand} ready on-demand` : ''})${autoPrunedNote}.`;
     });
   } catch {
     // Stage & job failure status persisted inside runStage.

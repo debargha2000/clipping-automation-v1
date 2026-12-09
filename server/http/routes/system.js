@@ -6,6 +6,8 @@ import { seedHermesMemoryOn, withTransaction } from '../../db/connection.js';
 import { getHealthCounts, getHermesOverview, listFeedbackEntries } from '../../db/repositories.js';
 import { probeHermesCli } from '../../hermes/cli.js';
 import { recordClipFeedbackAndLearn } from '../../hermes/memory.js';
+import { createDataBackup, validateBackupDir } from '../../infra/backup.js';
+import { assertWithinDataQuota } from '../../infra/storage-guard.js';
 import { isPathInside, removeFileSafeSync } from '../../infra/process.js';
 import { resolveBinaries } from '../../paths.js';
 import { probeWhisperRuntime } from '../../pipeline/media.js';
@@ -13,7 +15,7 @@ import { getSystemResourcesOverview } from '../../pipeline/resources.js';
 import { ALLOWED_UPLOAD_EXTS } from '../constants.js';
 import { BadRequestError, ForbiddenError, PayloadTooLargeError } from '../errors.js';
 import { readJsonBody, safeSlug, sendJson, serveVideoFile } from '../io.js';
-import { requireClip } from '../validators.js';
+import { requireClip, requireJobBundle } from '../validators.js';
 
 function parseMetric(value, field, { min, max, integer = false }) {
   if (value == null || value === '') return null;
@@ -42,6 +44,11 @@ export async function handleSystemRoutes({ req, res, reqUrl, pathname, db, dirs 
   }
 
   if (pathname === '/api/upload' && req.method === 'POST') {
+    try {
+      assertWithinDataQuota(dirs.dataDir, getConfig().server.maxDataBytes);
+    } catch (err) {
+      throw new BadRequestError(err.message);
+    }
     const maxBytes = getConfig().server.maxUploadBytes;
     let rawName = String(req.headers['x-filename'] || 'video.mp4');
     try { rawName = decodeURIComponent(rawName); } catch {}
@@ -113,6 +120,70 @@ export async function handleSystemRoutes({ req, res, reqUrl, pathname, db, dirs 
       decision, views, retention_pct, ctr_pct, viewer_rating, notes: body.notes || null,
     }));
     sendJson(res, 201, { ok: true, updates });
+    return true;
+  }
+
+  if (pathname === '/api/feedback/import' && req.method === 'POST') {
+    const body = await readJsonBody(req);
+    const items = Array.isArray(body.items) ? body.items : [];
+    const jobClips = body.job_id ? requireJobBundle(db, body.job_id, { includeTranscript: false, includeRuns: false }).clips : [];
+    const hookMap = new Map(jobClips.map(c => [String(c.hook || '').trim().toLowerCase(), c]));
+    let imported = 0;
+    let updates = 0;
+    withTransaction(db, () => {
+      for (const raw of items.slice(0, 500)) {
+        const clip = raw?.clip_id ? (() => { try { return requireClip(db, raw.clip_id); } catch { return null; } })()
+          : hookMap.get(String(raw?.hook || '').trim().toLowerCase()) || null;
+        if (!clip) continue;
+        const decision = ['approved', 'rejected', 'metrics'].includes(raw?.decision) ? raw.decision : 'metrics';
+        updates += recordClipFeedbackAndLearn(db, clip, {
+          decision,
+          views: parseMetric(raw?.views, 'views', { min: 0, max: Number.MAX_SAFE_INTEGER, integer: true }),
+          retention_pct: parseMetric(raw?.retention_pct, 'retention_pct', { min: 0, max: 100 }),
+          ctr_pct: parseMetric(raw?.ctr_pct, 'ctr_pct', { min: 0, max: 100 }),
+          viewer_rating: parseMetric(raw?.viewer_rating, 'viewer_rating', { min: 1, max: 5, integer: true }),
+          notes: typeof raw?.notes === 'string' ? raw.notes : 'Imported batch metrics',
+        });
+        imported++;
+      }
+    });
+    sendJson(res, 201, { ok: true, imported, updates });
+    return true;
+  }
+
+  if (pathname === '/api/backup' && req.method === 'GET') {
+    const backupsRoot = path.join(path.dirname(dirs.dataDir), 'clipsmith-backups');
+    const items = [];
+    if (fs.existsSync(backupsRoot)) {
+      for (const entry of fs.readdirSync(backupsRoot, { withFileTypes: true })) {
+        if (!entry.isDirectory()) continue;
+        const full = path.join(backupsRoot, entry.name);
+        try {
+          const { manifest } = validateBackupDir(full);
+          items.push({ name: entry.name, path: full, manifest });
+        } catch {}
+      }
+    }
+    items.sort((a, b) => String(b.manifest?.createdAt || '').localeCompare(String(a.manifest?.createdAt || '')));
+    sendJson(res, 200, { backupsRoot, backups: items.slice(0, 20) });
+    return true;
+  }
+
+  if (pathname === '/api/backup' && req.method === 'POST') {
+    const body = await readJsonBody(req).catch(() => ({}));
+    const backupsRoot = path.join(path.dirname(dirs.dataDir), 'clipsmith-backups');
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const destDir = path.join(backupsRoot, `backup-${stamp}`);
+    try {
+      const created = createDataBackup({
+        dataDir: dirs.dataDir,
+        destDir,
+        includeUploads: body?.includeUploads !== false,
+      });
+      sendJson(res, 201, { ok: true, ...created });
+    } catch (err) {
+      throw new BadRequestError(err?.message || 'Backup creation failed');
+    }
     return true;
   }
 

@@ -1,33 +1,26 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  areTrimBoundsDirty,
   cancelJobRequest,
   computeClipStats,
-  createManualClipRequest,
   deleteJobRequest,
   errMsg,
+  fetchHermesData,
   fetchJobBundle,
-  generateMoreClipsRequest,
   isJobActive,
   pauseJobRequest,
-  renderClipRequest,
-  renderClipsBatchRequest,
   rescoreJobRequest,
   resumeJobRequest,
   retryJobRequest,
-  updateClipRequest,
   type Clip,
-  type DiscoveryMode,
   type HermesRun,
   type Job,
-  type ManualClipInput,
-  type RenderBatchScope,
   type RenderFilter,
   type SignalOverview,
   type Stage,
   type TranscriptSegment,
 } from '../lib/api';
+import { createJobClipActions } from './useClipActions';
 import { usePolling } from './usePolling';
 
 export type { RenderFilter };
@@ -47,17 +40,22 @@ export function useJobDetail(id: string | undefined) {
   const [batchFilter, setBatchFilter] = useState<number | 'all'>('all');
   const [renderFilter, setRenderFilter] = useState<RenderFilter>('all');
   const [moreCount, setMoreCount] = useState<number>(8);
+  const [untrained, setUntrained] = useState(false);
 
   const load = useCallback(async () => {
     if (!id) return;
     try {
-      const data = await fetchJobBundle(id);
+      const [data, hermes] = await Promise.all([
+        fetchJobBundle(id),
+        fetchHermesData().catch(() => null),
+      ]);
       setJob(data.job);
       setStages(data.stages);
       setClips(data.clips);
       setTranscript(data.transcript || []);
       setHermesRuns(data.hermesRuns || []);
       setSignals(data.signals ?? null);
+      if (hermes) setUntrained((hermes.metrics?.totalFeedback || 0) === 0);
     } catch (e: unknown) {
       setErr(errMsg(e));
     } finally {
@@ -98,68 +96,9 @@ export function useJobDetail(id: string | undefined) {
     }
   }
 
-  async function updateClip(clip: Clip, patch: Partial<Clip>) {
-    setNotice(null);
-    setClips(cs => cs.map(c => (c.id === clip.id ? { ...c, ...patch } : c)));
-    try {
-      const res = await updateClipRequest(clip.id, patch);
-      if (res.learningUpdates) {
-        setNotice(`Saved decision and updated ${res.learningUpdates} Hermes memory weight(s).`);
-      }
-    } catch (e: unknown) {
-      setErr(errMsg(e));
-    }
-    await load();
-  }
-
-  async function rerenderClip(clip: Clip, draft?: { hook: string; caption: string; start_sec?: number; end_sec?: number }) {
-    if (!job) return;
-    await runBusyAction(`rerender:${clip.id}`, async () => {
-      const changedText = draft && (draft.hook !== clip.hook || draft.caption !== clip.caption);
-      const changedBounds = draft && areTrimBoundsDirty(clip, draft.start_sec, draft.end_sec);
-      if (changedText || changedBounds) {
-        await updateClipRequest(clip.id, {
-          hook: draft.hook,
-          caption: draft.caption,
-          ...(changedBounds ? { start_sec: draft.start_sec, end_sec: draft.end_sec } : {}),
-        });
-      }
-      await renderClipRequest(clip.id);
-      setNotice(clip.render_status === 'rendered' ? 'Re-rendering MP4 with updated trim & captions…' : 'Rendering 9:16 MP4 with synced captions…');
-    }, { reloadOnError: true });
-  }
-
-  async function createManualClip(input: ManualClipInput) {
-    if (!job) return;
-    await runBusyAction('manual-clip', async () => {
-      const res = await createManualClipRequest(job.id, input);
-      setBatchFilter('all');
-      setRenderFilter('all');
-      setNotice(`Added manual clip (${res.clip.start_label}–${res.clip.end_label}) ready to preview or render.`);
-    });
-  }
-
-  async function generateMoreClips(mode: DiscoveryMode) {
-    if (!job) return;
-    await runBusyAction(`more:${mode}`, async () => {
-      const res = await generateMoreClipsRequest(job.id, mode, moreCount);
-      if (res.exhausted || !res.clips.length) {
-        setNotice('No additional distinct moments found beyond the existing batches.');
-      } else {
-        setBatchFilter(res.batch_index || 'all');
-        setRenderFilter('all');
-        setNotice(`Discovered ${res.clips.length} new reel(s) in Batch ${res.batch_index} ready to preview or render on demand.`);
-      }
-    });
-  }
-
-  async function renderClipsBatchScope(scope: RenderBatchScope) {
-    if (!job) return;
-    await runBusyAction(`render-batch:${scope}`, async () => {
-      const res = await renderClipsBatchRequest(job.id, scope, job.render_top_n || 6);
-      setNotice(res.queued > 0 ? `Queued ${res.queued} clip(s) for sequential 9:16 MP4 rendering…` : 'No unrendered clips matched that selection.');
-    });
-  }
+  const clipActions = createJobClipActions({
+    job, runBusyAction, setClips, setErr, setNotice, errMsg, load, moreCount, setBatchFilter, setRenderFilter,
+  });
 
   async function pauseJob() {
     if (!job) return;
@@ -215,8 +154,8 @@ export function useJobDetail(id: string | undefined) {
   return {
     job, stages, clips, visibleClips, transcript, hermesRuns, signals,
     loading, err, setErr, notice, setNotice, busyAction, batchFilter, setBatchFilter,
-    renderFilter, setRenderFilter, moreCount, setMoreCount, stats, load,
-    updateClip, rerenderClip, createManualClip, generateMoreClips,
-    renderClipsBatchScope, pauseJob, resumeJob, retryJob, rescoreClips, cancelJob, removeJob,
+    renderFilter, setRenderFilter, moreCount, setMoreCount, stats, untrained, load,
+    ...clipActions,
+    pauseJob, resumeJob, retryJob, rescoreClips, cancelJob, removeJob,
   };
 }

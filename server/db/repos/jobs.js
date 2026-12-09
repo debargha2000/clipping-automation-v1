@@ -2,13 +2,20 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { VALID_REASONING_SET } from '../../hermes/capabilities.js';
 import { withTransaction } from '../connection.js';
-import { PIPELINE_STAGE_DEFS } from '../constants.js';
+import { COUNT_LIMITS, PIPELINE_STAGE_DEFS } from '../constants.js';
 import { serializeClip, serializeJob, serializeStage, serializeTranscriptSegment } from '../serializers.js';
+
+function clampInteger(rawValue, { min, max, fallback }) {
+  if (rawValue === undefined || rawValue === null || rawValue === '') return fallback;
+  const parsed = Number(rawValue);
+  if (!Number.isFinite(parsed)) return fallback;
+  return Math.max(min, Math.min(max, Math.round(parsed)));
+}
 
 const JOB_PATCHABLE_COLUMNS = new Set([
   'source_type', 'stream_url', 'source_path', 'source_key', 'title', 'preset', 'reframe_mode',
   'discovery_mode', 'render_policy', 'render_top_n', 'min_score',
-  'hermes_reasoning', 'hermes_model', 'source_quality', 'subtitle_style', 'show_hook_banner',
+  'hermes_reasoning', 'hermes_model', 'source_quality', 'subtitle_style', 'show_hook_banner', 'auto_delete_source',
   'target_count', 'status', 'current_stage', 'error_message', 'duration_sec',
   'video_width', 'video_height', 'clips_generated', 'progress_pct',
 ]);
@@ -33,29 +40,43 @@ export function createJobRecord(db, {
   source_quality = '1080',
   subtitle_style = 'karaoke',
   show_hook_banner = true,
+  auto_delete_source = false,
   target_count,
 }) {
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   const mode = discovery_mode === 'all_best' ? 'all_best' : 'fixed';
   const policy = ['top_n', 'on_demand', 'all'].includes(render_policy) ? render_policy : 'top_n';
-  const topN = Math.max(0, Math.min(50, parseInt(render_top_n ?? 6, 10) || 0));
-  const minScore = Math.max(1, Math.min(95, parseInt(min_score ?? 55, 10) || 55));
+  const topN = clampInteger(render_top_n ?? 6, {
+    min: COUNT_LIMITS.RENDER_TOP_N_MIN,
+    max: COUNT_LIMITS.RENDER_TOP_N_MAX,
+    fallback: 6,
+  });
+  const minScore = clampInteger(min_score ?? 55, {
+    min: COUNT_LIMITS.MIN_SCORE_MIN,
+    max: COUNT_LIMITS.MIN_SCORE_MAX,
+    fallback: 55,
+  });
   const rawReasoning = String(hermes_reasoning || 'medium').trim().toLowerCase();
   const reasoning = VALID_REASONING_SET.has(rawReasoning) ? rawReasoning : 'medium';
   const modelClean = hermes_model ? String(hermes_model).trim().slice(0, 120) : null;
   const qualityClean = ['360', '480', '720', '1080'].includes(source_quality) ? source_quality : '1080';
   const subStyle = ['karaoke', 'bold', 'clean'].includes(subtitle_style) ? subtitle_style : 'karaoke';
   const hookFlag = show_hook_banner === false ? 0 : 1;
-  const count = Math.max(1, Math.min(200, parseInt(target_count || 6, 10)));
+  const autoDeleteFlag = auto_delete_source === true || auto_delete_source === 1 ? 1 : 0;
+  const count = clampInteger(target_count ?? COUNT_LIMITS.TARGET_COUNT_DEFAULT, {
+    min: COUNT_LIMITS.TARGET_COUNT_MIN,
+    max: COUNT_LIMITS.TARGET_COUNT_MAX,
+    fallback: COUNT_LIMITS.TARGET_COUNT_DEFAULT,
+  });
 
   db.prepare(`
     INSERT INTO jobs (
       id, source_type, stream_url, source_path, source_key, title, preset, reframe_mode,
       discovery_mode, render_policy, render_top_n, min_score,
-      hermes_reasoning, hermes_model, source_quality, subtitle_style, show_hook_banner,
+      hermes_reasoning, hermes_model, source_quality, subtitle_style, show_hook_banner, auto_delete_source,
       target_count, status, current_stage, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 'ingest', ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 'ingest', ?, ?)
   `).run(
     id,
     source_type || 'url',
@@ -74,6 +95,7 @@ export function createJobRecord(db, {
     qualityClean,
     subStyle,
     hookFlag,
+    autoDeleteFlag,
     count,
     now,
     now
@@ -176,7 +198,9 @@ export function replaceTranscript(db, jobId, segments) {
   });
 }
 
-export function findReusableSourceJob(db, sourceKey, excludeJobId = null) {
+const QUALITY_HEIGHT = { '360': 360, '480': 480, '720': 720, '1080': 1080 };
+
+export function findReusableSourceJob(db, sourceKey, excludeJobId = null, { minHeight = 0 } = {}) {
   if (!sourceKey) return null;
   const rows = db.prepare(`
     SELECT j.*, (SELECT COUNT(*) FROM transcript_segments ts WHERE ts.job_id = j.id) AS seg_count
@@ -186,6 +210,10 @@ export function findReusableSourceJob(db, sourceKey, excludeJobId = null) {
   `).all(sourceKey);
   for (const r of rows) {
     if (excludeJobId && r.id === excludeJobId) continue;
+    if (minHeight > 0) {
+      const actualH = Number(r.video_height || QUALITY_HEIGHT[r.source_quality] || 0);
+      if (actualH > 0 && actualH < minHeight * 0.9) continue;
+    }
     if (r.source_path && fs.existsSync(r.source_path)) {
       return { ...serializeJob(r), seg_count: Number(r.seg_count || 0) };
     }

@@ -145,34 +145,58 @@ export async function invokeHermesWindow({
   }
 }
 
-export async function critiqueCandidatesWithHermes({ hermes, candidates, durationSec, preset, discoveryMode, reasoning, model = null, onChild = null }) {
+export async function critiqueCandidatesWithHermes({ hermes, candidates, durationSec, preset, discoveryMode, reasoning, model = null, onChild = null, invokeCli = null }) {
   if (!candidates || candidates.length === 0) return candidates;
-  const compact = candidates.slice(0, 24).map((c, idx) => ({
-    idx,
-    start_sec: c.start_sec,
-    end_sec: c.end_sec,
-    hook: c.hook,
-    base_score: c.base_score,
-    tags: c.tags,
-    excerpt: (c.excerpt || '').slice(0, 240),
-    rationale: (c.rationale || '').slice(0, 180),
-  }));
-  const prompt = [
-    'You are the final ruthless Shorts editor reviewing candidate cuts. Do NOT call any tools; reply with ONLY a raw JSON array.',
-    `Video duration: ${durationSec.toFixed(1)}s | Preset: ${preset} | Discovery mode: ${discoveryMode}`,
-    'For each strong standalone clip you keep, return {"start_sec": number, "end_sec": number, "hook": string (punchy <= 7 words), "caption": string, "tags": string[], "rationale": string, "base_score": integer 20..95}.',
-    discoveryMode === 'all_best'
-      ? 'Drop any candidate that lacks a real setup+payoff, feels like mid-conversation filler, or starts mid-sentence.'
-      : 'Tighten weak hooks and fix incomplete start/end boundaries where possible.',
-    `Candidates: ${JSON.stringify(compact)}`,
-  ].join('\n');
+  const CHUNK_SIZE = 24;
+  const mergedParsed = [];
+  const rawResponses = [];
+  let anySucceeded = false;
 
-  const res = await runProcess(hermes, buildHermesCliArgs(reasoning, null, model), {
-    stdinText: prompt,
-    timeoutMs: getConfig().hermes.timeoutMs > 0 ? getConfig().hermes.timeoutMs : 180_000,
-    onChild,
-  });
-  if (res.code !== 0 && (!res.stdout.trim() || isHermesModelAccessError(`${res.stdout}\n${res.stderr}`))) return null;
-  const parsed = extractJsonArray(res.stdout);
-  return { parsed, rawResponse: res.stdout };
+  for (let offset = 0; offset < candidates.length; offset += CHUNK_SIZE) {
+    const chunk = candidates.slice(offset, offset + CHUNK_SIZE);
+    const compact = chunk.map((c, idx) => ({
+      idx: offset + idx,
+      start_sec: c.start_sec,
+      end_sec: c.end_sec,
+      hook: c.hook,
+      base_score: c.base_score,
+      tags: c.tags,
+      thumbnail_concept: c.thumbnail_concept || '',
+      excerpt: (c.excerpt || '').slice(0, 240),
+      rationale: (c.rationale || '').slice(0, 180),
+    }));
+    const prompt = [
+      'You are the final ruthless Shorts editor reviewing candidate cuts. Do NOT call any tools; reply with ONLY a raw JSON array.',
+      `Video duration: ${durationSec.toFixed(1)}s | Preset: ${preset} | Discovery mode: ${discoveryMode}`,
+      'For each strong standalone clip you keep, return {"start_sec": number, "end_sec": number, "hook": string (punchy <= 7 words), "caption": string, "tags": string[], "thumbnail_concept": string, "rationale": string, "base_score": integer 20..95}.',
+      discoveryMode === 'all_best'
+        ? 'Drop any candidate that lacks a real setup+payoff, feels like mid-conversation filler, or starts mid-sentence.'
+        : 'Tighten weak hooks and fix incomplete start/end boundaries where possible.',
+      `Candidates: ${JSON.stringify(compact)}`,
+    ].join('\n');
+
+    const res = invokeCli
+      ? await invokeCli({ prompt, chunk, reasoning, model })
+      : await runProcess(hermes, buildHermesCliArgs(reasoning, null, model), {
+          stdinText: prompt,
+          timeoutMs: getConfig().hermes.timeoutMs > 0 ? getConfig().hermes.timeoutMs : 180_000,
+          onChild,
+        });
+    if (res.code !== 0 && (!res.stdout.trim() || isHermesModelAccessError(`${res.stdout}\n${res.stderr}`))) {
+      // Preserve untouched chunk candidates if a single critique batch hits a transient model error.
+      if (anySucceeded) mergedParsed.push(...chunk);
+      continue;
+    }
+    try {
+      const parsedChunk = extractJsonArray(res.stdout);
+      anySucceeded = true;
+      rawResponses.push(res.stdout);
+      mergedParsed.push(...parsedChunk);
+    } catch {
+      if (anySucceeded) mergedParsed.push(...chunk);
+    }
+  }
+
+  if (!anySucceeded) return null;
+  return { parsed: mergedParsed, rawResponse: rawResponses.join('\n---\n') };
 }

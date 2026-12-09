@@ -173,11 +173,23 @@ test('Multi-batch DB append, Top-N selection, URL canonicalization, and reusable
 
     const b2 = createJobRecord(db, {
       source_type: 'url', stream_url: 'https://youtu.be/dQw4w9WgXcQ', source_key: sourceKey,
-      title: 'Second job same URL', preset: 'podcast', reframe_mode: 'blur_fit', target_count: 4,
+      title: 'Second job same URL', preset: 'podcast', reframe_mode: 'blur_fit', source_quality: '720', target_count: 4,
     });
-    const reused = findReusableSourceJob(db, sourceKey, b2.job.id);
+    const reused = findReusableSourceJob(db, sourceKey, b2.job.id, { minHeight: 720 });
     assert.ok(reused);
     assert.equal(reused.id, b.job.id);
+
+    const lowResJob = createJobRecord(db, {
+      source_type: 'url', stream_url: 'https://youtu.be/dQw4w9WgXcQ', source_key: 'yt:lowres-test',
+      title: '360p source', preset: 'gaming', reframe_mode: 'blur_fit', source_quality: '360', target_count: 4,
+    });
+    updateJob(db, lowResJob.job.id, { source_path: tmpCacheFile, video_height: 360 });
+    const highResJob = createJobRecord(db, {
+      source_type: 'url', stream_url: 'https://youtu.be/dQw4w9WgXcQ', source_key: 'yt:lowres-test',
+      title: '1080p target', preset: 'gaming', reframe_mode: 'blur_fit', source_quality: '1080', target_count: 4,
+    });
+    assert.equal(findReusableSourceJob(db, 'yt:lowres-test', highResJob.job.id, { minHeight: 1080 }), null, 'Low-res cached download must not satisfy higher resolution request');
+    assert.ok(findReusableSourceJob(db, 'yt:lowres-test', highResJob.job.id, { minHeight: 360 }), 'Same/lower resolution request may reuse cached download');
     assert.equal(reused.seg_count, 1);
 
     fs.unlinkSync(tmpCacheFile);

@@ -1,5 +1,6 @@
 import { scoreWindowMultimodalAlignment } from '../pipeline/signals.js';
-import { ALLOWED_TAGS, buildHookFromText, inferTagsFromText, scoreClipWithMemory } from './memory.js';
+import { scoreBatchCalibrated } from './calibration.js';
+import { ALLOWED_TAGS, buildHookFromText, inferTagsFromText, normalizeHookText } from './memory.js';
 import {
   buildExcerptForWindow,
   computeClipWindowBounds,
@@ -63,8 +64,12 @@ export function selectClipsHeuristicFallback({
     }
   }
 
+  const strongHotspots = (multimodalProfile?.hotspots || []).filter(h => h.signal_count >= 1 && h.peak_score >= 60);
+
   for (let i = 0; i < inWindowSegs.length; i++) {
     let start = Math.max(winStart, Number(inWindowSegs[i].start_sec ?? inWindowSegs[i].start ?? winStart));
+    // Skip starting a redundant sliding window inside the middle/tail of an already-captured multimodal hotspot.
+    if (strongHotspots.some(h => start >= h.start_sec + 1.0 && start <= h.end_sec - 1.0)) continue;
     let end = Number(inWindowSegs[i].end_sec ?? inWindowSegs[i].end ?? start + minClipLen);
     const texts = [inWindowSegs[i].text];
     let j = i + 1;
@@ -132,10 +137,7 @@ export function selectClipsHeuristicFallback({
   }
 
   const minGap = winDur < 40 ? 1.5 : 8;
-  const scored = windows.map(w => ({
-    ...w,
-    ...scoreClipWithMemory({ baseScore: w.base_score, tags: w.tags, hook: w.hook, memory }),
-  }));
+  const scored = scoreBatchCalibrated(windows, dur, memory);
 
   return dedupeRankedWindows(scored, { count, minGap, allowNearDuplicates, excludedIntervals, durationSec: dur });
 }
@@ -176,22 +178,19 @@ export function normalizeCandidates({
       .filter(t => ALLOWED_TAGS.includes(t));
     if (tags.length === 0) tags.push(...inferTagsFromText(item.hook || item.rationale || '', preset));
 
-    const hook = String(item.hook || '').trim() || buildHookFromText(item.caption || '', preset);
+    const hook = normalizeHookText(item.hook || '') || buildHookFromText(item.caption || '', preset);
     const caption = String(item.caption || '').trim() || `${hook}\n\n#shorts`;
     const baseRationale = String(item.rationale || '').trim() || 'Selected by Hermes Agent from transcript & peak context.';
     const thumbnail_concept = String(item.thumbnail_concept || '').trim() || `9:16 frame with bold caption "${hook}"`;
 
-    // Align base score with multimodal peak evidence while softening high-end saturation.
+    // Align base score directly with multimodal peak evidence without pre-compressing upper tail.
     const align = scoreWindowMultimodalAlignment(multimodalProfile, start, end);
     const rawBase = Number.isFinite(Number(item.base_score)) ? Number(item.base_score) : 64;
-    const rawCombined = rawBase + align.bonus;
-    const softCombined = rawCombined <= 78 ? rawCombined : 78 + (rawCombined - 78) * 0.56;
-    const adjustedBase = Math.max(20, Math.min(94, Math.round(softCombined)));
+    const adjustedBase = Math.max(20, Math.min(97, Math.round(rawBase + align.bonus)));
     const signalPrefix = align.reasons.length && !baseRationale.includes(align.reasons[0])
       ? `[${align.reasons.join(' · ')}] `
       : '';
 
-    const scored = scoreClipWithMemory({ baseScore: adjustedBase, tags, hook, memory });
     const excerpt = String(item.excerpt || '').trim() || buildExcerptForWindow(segments, start, end);
     cleaned.push({
       start_sec: Number(start.toFixed(2)),
@@ -205,12 +204,13 @@ export function normalizeCandidates({
       rationale: `${signalPrefix}${baseRationale}`,
       tags: tags.slice(0, 3),
       thumbnail_concept,
-      ...scored,
+      base_score: adjustedBase,
     });
   }
 
   const minGap = dur < 40 ? 1.2 : 6;
-  const distinct = dedupeRankedWindows(cleaned, { count, minGap, allowNearDuplicates, excludedIntervals, durationSec: dur });
+  const calibrated = scoreBatchCalibrated(cleaned, dur, memory);
+  const distinct = dedupeRankedWindows(calibrated, { count, minGap, allowNearDuplicates, excludedIntervals, durationSec: dur });
   const minScoreFloor = Number(minScore) || 0;
   return minScoreFloor > 0 ? distinct.filter(c => c.score >= minScoreFloor) : distinct;
 }

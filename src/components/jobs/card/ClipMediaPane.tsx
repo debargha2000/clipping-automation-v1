@@ -60,14 +60,15 @@ export function ClipMediaPane({
 }) {
   const isUnrendered = clip.render_status === 'not_rendered';
   const [mediaErrKey, setMediaErrKey] = useState<string | null>(null);
+  const [transcodePreview, setTranscodePreview] = useState(false);
   const activeKey = clip.render_status === 'rendered'
     ? `rendered:${clip.render_url || ''}`
     : previewSource
-      ? `src:${clip.id}:${startSec}:${endSec}`
+      ? `src:${clip.id}:${startSec}:${endSec}:${transcodePreview ? 'proxy' : 'raw'}`
       : '';
   const hasMediaErr = Boolean(activeKey) && mediaErrKey === activeKey;
 
-  const renderVideo = (key: string, src: string, autoPlay = false) => (
+  const renderVideo = (key: string, src: string, autoPlay = false, onVideoError?: () => void) => (
     <video
       key={key}
       src={src}
@@ -75,7 +76,7 @@ export function ClipMediaPane({
       autoPlay={autoPlay}
       playsInline
       preload="metadata"
-      onError={() => setMediaErrKey(activeKey)}
+      onError={onVideoError || (() => setMediaErrKey(activeKey))}
       className="w-full h-full object-contain bg-black"
     />
   );
@@ -103,18 +104,25 @@ export function ClipMediaPane({
           />
         </div>
       ) : previewSource && !hasMediaErr ? (
-        renderVideo(`src:${clip.id}:${startSec}:${endSec}`, `/api/jobs/${jobId}/source#t=${startSec.toFixed(2)},${endSec.toFixed(2)}`, true)
+        transcodePreview
+          ? renderVideo(`proxy:${clip.id}`, `/api/clips/${clip.id}/preview`, true)
+          : renderVideo(
+              `raw:${clip.id}:${startSec}:${endSec}`,
+              `/api/jobs/${jobId}/source#t=${startSec.toFixed(2)},${endSec.toFixed(2)}`,
+              true,
+              () => setTranscodePreview(true),
+            )
       ) : previewSource && hasMediaErr ? (
         <div className="p-5 text-center space-y-3 max-w-[260px]">
           <MediaErrorPane
-            message="Raw source preview unavailable in browser; render 9:16 MP4 instead."
+            message="Preview stream unavailable; render 9:16 MP4 instead."
             primaryLabel="Render 9:16 MP4"
             primaryIcon={<Film size={13} />}
             primaryDisabled={rerendering}
             onPrimary={onTriggerRender}
             secondaryLabel="Retry preview"
             secondaryIcon={<RotateCcw size={12} />}
-            onSecondary={() => setMediaErrKey(null)}
+            onSecondary={() => { setTranscodePreview(false); setMediaErrKey(null); }}
           />
         </div>
       ) : (

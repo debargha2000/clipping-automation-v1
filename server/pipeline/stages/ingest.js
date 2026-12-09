@@ -4,6 +4,7 @@ import { getConfig } from '../../config.js';
 import { findReusableSourceJob, getJobBundle, updateJob } from '../../db/repositories.js';
 import { canonicalizeStreamUrl, computeFileSha256, linkOrCopyFile } from '../../infra/fs-cache.js';
 import { getDiskFreeBytes, readJsonSafe, removeFileSafeSync, runProcess } from '../../infra/process.js';
+import { assertPublicSourceUrl } from '../../infra/url-guard.js';
 import { resolveBinaries } from '../../paths.js';
 import { probeMedia } from '../media.js';
 import { createYtdlpProgressParser, formatEta } from '../progress.js';
@@ -21,7 +22,7 @@ export function buildYtdlpFormat(maxHeight = 1080) {
   );
 }
 
-const SOURCE_QUALITY_HEIGHTS = { '360': 360, '480': 480, '720': 720 };
+const SOURCE_QUALITY_HEIGHTS = { '360': 360, '480': 480, '720': 720, '1080': 1080 };
 
 export function buildYtdlpDownloadArgs({ url, jobDir, maxHeight = 1080, maxFilesizeMb = 0, jsRuntimeArgs = [], ffmpeg = null }) {
   const args = [
@@ -98,13 +99,15 @@ export async function executeIngestStage({ db, jobId, jobsDir, jobDir, fromStage
   if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
     throw new Error(`Unsupported URL scheme "${parsedUrl.protocol}". Only http/https links or local files are allowed.`);
   }
+  await assertPublicSourceUrl(currentJob.stream_url, { allowPrivate: getConfig().server.allowPrivateUrls });
 
   const sourceKey = currentJob.source_key || canonicalizeStreamUrl(currentJob.stream_url);
   if (sourceKey) updateJob(db, jobId, { source_key: sourceKey });
   report(5, 'Checking local VOD source cache…');
 
   if (fromStage !== 'ingest' && !resume && sourceKey) {
-    const reusable = findReusableSourceJob(db, sourceKey, jobId);
+    const requestedHeight = SOURCE_QUALITY_HEIGHTS[currentJob.source_quality] || getConfig().media.ytdlpMaxHeight || 720;
+    const reusable = findReusableSourceJob(db, sourceKey, jobId, { minHeight: requestedHeight });
     if (reusable?.source_path && fs.existsSync(reusable.source_path)) {
       const ext = path.extname(reusable.source_path) || '.mp4';
       const localCopy = path.join(jobDir, `source${ext}`);

@@ -1,8 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { getJobBundle } from '../../db/repositories.js';
+import { computeFileSha256 } from '../../infra/fs-cache.js';
 import { promoteRenderedFile, removeFileDeferred } from '../../infra/process.js';
 import { prepareClipSubtitles, renderSingleClip } from '../media.js';
+import { buildRenderCheckReport } from '../rendered-output-check.js';
 import { serializeRenderTask } from '../queue.js';
 
 /**
@@ -17,6 +19,7 @@ export async function renderAndPromoteClip({
   jobsDir = null,
   transcript = null,
   cropPlan = null,
+  sourceMeta = null,
   onChild = null,
   onProgress = null,
   abortCheck = null,
@@ -37,7 +40,7 @@ export async function renderAndPromoteClip({
   const prevPath = clip.render_path;
 
   try {
-    await serializeRenderTask(livePlan => renderSingleClip({
+    const rendered = await renderSingleClip({
       sourcePath: job.source_path,
       clip,
       outputPath: tmpPath,
@@ -46,14 +49,18 @@ export async function renderAndPromoteClip({
       videoHeight: job.video_height,
       reframeMode: job.reframe_mode || 'blur_fit',
       cropPlan,
-      renderThreads: livePlan?.ffmpegThreadsPerWorker || 0,
+      sourceMeta,
+      acquireEncodeSlot: serializeRenderTask,
       onChild,
       onProgress,
-    }));
+    });
     if (abortCheck?.()) {
       void removeFileDeferred(tmpPath);
       return { aborted: true };
     }
+    // renderSingleClip already verified the temp file (probe + sync + media QA).
+    // Hash it, promote, and prove the promoted bytes are identical instead of repeating full QA.
+    const expectedChecksum = await computeFileSha256(tmpPath);
     const finalPath = await promoteRenderedFile(tmpPath, outPath, {
       onPromoted: meta => {
         if (meta.attemptsUsed > 1 || meta.strategy !== 'rename') {
@@ -61,11 +68,19 @@ export async function renderAndPromoteClip({
         }
       },
     });
+    const checksum = await computeFileSha256(finalPath);
+    if (checksum !== expectedChecksum) {
+      throw new Error('Rendered output checksum mismatch after promotion; refusing to mark clip rendered.');
+    }
+    const verification = rendered?.verification;
+    if (!verification) throw new Error('Rendered output verification report missing from render result.');
+    const renderCheck = buildRenderCheckReport(verification, { checksum, bytes: fs.statSync(finalPath).size });
+
     if (prevPath && path.resolve(prevPath) !== path.resolve(finalPath)) {
       void removeFileDeferred(prevPath);
     }
     const publicUrl = `/media/jobs/${job.id}/clips/${path.basename(finalPath)}?v=${Date.now()}`;
-    return { aborted: false, finalPath, publicUrl };
+    return { aborted: false, finalPath, publicUrl, renderCheck, checksum };
   } catch (err) {
     void removeFileDeferred(tmpPath);
     throw err;

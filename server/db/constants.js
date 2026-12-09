@@ -1,6 +1,20 @@
 export const ALL_REASONING_LEVELS = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 export const VALID_REASONINGS = new Set(ALL_REASONING_LEVELS);
 
+export const COUNT_LIMITS = {
+  TARGET_COUNT_DEFAULT: 6,
+  TARGET_COUNT_MIN: 1,
+  TARGET_COUNT_MAX: 200,
+  RENDER_TOP_N_MIN: 0,
+  RENDER_TOP_N_MAX: 200,
+  MIN_SCORE_MIN: 0,
+  MIN_SCORE_MAX: 95,
+  MORE_CLIPS_DEFAULT: 8,
+  MORE_CLIPS_MIN: 1,
+  MORE_CLIPS_MAX: 200,
+  MORE_CLIPS_RENDER_TOP_N_MAX: 50,
+};
+
 export const BASE_HERMES_MEMORY = [
   { tag: 'laughter_spike', heuristic: 'tag:laughter_spike', description: 'Laughter burst or comedic punchline in stream audio', weight: 1.12, confidence: 0.4, sample_size: 0, observed_lift: 12 },
   { tag: 'clutch_play', heuristic: 'tag:clutch_play', description: 'High-skill moment or decisive comeback', weight: 1.18, confidence: 0.5, sample_size: 0, observed_lift: 18 },

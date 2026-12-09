@@ -51,6 +51,80 @@ npm run lint
 npx tsc -b
 ```
 
+Empirical quality baselines (opt-in, not part of CI):
+
+```bash
+npm run benchmark                                             # transcription WER/CER + scoring precision/recall + render QA
+npm run benchmark -- --only scoring,render                  # skip the Windows speech-synthesis transcription section
+npm run benchmark -- --only transcription --out bench.json  # persist machine-readable results
+npm run benchmark -- --only transcription-cases --cases-dir ./bench-cases  # real audio + sibling .txt references
+```
+
+For `transcription-cases`, place audio files (`<name>.wav/.mp3/.m4a/.mp4`)
+next to same-stem reference transcripts (`<name>.txt`) in the cases
+directory; each case reports WER/CER, word-timing quality, and realtime
+factor, plus aggregate means.
+
+For `scoring-cases`, place `<name>.json` files in the cases directory
+with `durationSec`, `segments`, `audioTimeline`, `visualTimeline`,
+optional `heatmap`/`preset`/`targetCount`, and `goldenWindows`
+(`[{start_sec, end_sec}]`); each case reports hotspot peak errors and
+IoU precision/recall/F1 plus boundary errors, with aggregate means.
+Invalid or unmeasurable cases are reported per file without aborting
+the run.
+
+`--only calibration` measures score calibration from your own review
+history: latest approve/reject label per clip vs clip score, overall
+and per preset, with expected calibration error. It reads
+`CLIPSMITH_DATA_DIR` read-only and skips cleanly when no labeled
+feedback exists yet. Add `--job <job-id>` to also compare current vs
+calibrated scoring (score spread, timeline-bucket coverage, approved
+top-half rate) for one job's clips.
+
+Human-recorded corpora drop in unchanged via `--cases-dir` — see
+`benchmarks/README.md` for layouts, manifest/provenance schema
+(`source: "human"`, language, conditions such as `noisy`, `accented`,
+`overlapping`, `multilingual`), and recording guidance. Validate any
+corpus (synthetic or human) with `npm run validate-corpus`.
+
+**Watch folder (opt-in scheduling):** point a directory at the local
+server and finished recordings are submitted automatically once their
+size/mtime stabilize:
+
+```bash
+npm run watch -- ./recordings --dry-run          # preview submissions
+npm run watch -- ./recordings                    # submit + move to ./recordings/processed/
+npm run watch -- ./recordings --once --dry-run   # single aged-file scan
+```
+
+Requires the ClipSmith server running; set `CLIPSMITH_TOKEN` in the
+environment when the server enforces a mutating token. Uploads go
+through the normal `/api/upload` + `/api/jobs` path, so quotas and
+SSRF/source rules apply. Auto-publishing and multi-user support are
+**not** implemented — they need explicit product decisions (platform
+accounts/OAuth, per-user data isolation) rather than defaults.
+
+A small labeled corpus ships under `benchmarks/` (regenerate with
+`npm run corpus`; Windows speech synthesis + FFmpeg degradations for
+transcription, hand-authored golden windows for scoring — synthetic
+labels by construction, see `benchmarks/manifest.json`):
+
+```bash
+npm run benchmark -- --only transcription-cases --cases-dir benchmarks/transcription
+npm run benchmark -- --only scoring-cases --cases-dir benchmarks/scoring
+npm run tune-weights   # print-only grid search over signal-channel multipliers; never writes production weights
+```
+
+Current synthetic baselines: transcription WER/CER 0.0 across clean
+and degraded (noise/tempo/lowpass) cases; scoring mean
+precision/recall/F1 0.56/0.67/0.60 across the three corpus cases, with
+the weight grid tying at baseline (no change applied).
+
+The benchmark uses synthetic fixtures (Windows speech synthesis, crafted
+multimodal timelines, generated FFmpeg sources), so results measure the
+pipeline against known references on clean inputs — not real-world
+accuracy on noisy, accented, overlapping, or multilingual speech.
+
 ## Configuration
 
 See `.env.example` for every knob. Highlights:
@@ -76,10 +150,29 @@ See `.env.example` for every knob. Highlights:
 Local-first: the server binds `127.0.0.1` by default, rejects non-local
 `Origin`/`Host` on API/media routes (anti-CSRF / DNS-rebinding), supports
 the token above for mutating calls, confines uploads and file-job source
-paths to ClipSmith-managed directories, and validates all job/clip/
-feedback inputs server-side. There is no user/multi-tenant auth — don't
-expose this beyond your own machine without putting it behind your own
-authenticated proxy (set `HOST` accordingly and keep `CLIPSMITH_TOKEN` on).
+paths to ClipSmith-managed directories, blocks VOD URLs that resolve to
+private/loopback/reserved IPs by default (set
+`CLIPSMITH_ALLOW_PRIVATE_URLS=1` only for trusted LAN sources; note
+`yt-dlp` re-resolves hostnames and follows redirects internally, so this
+is a mitigation, not a complete SSRF boundary), and validates all
+job/clip/feedback inputs server-side. There is no user/multi-tenant
+auth — don't expose this beyond your own machine without putting it
+behind your own authenticated proxy (set `HOST` accordingly and keep
+`CLIPSMITH_TOKEN` on).
+
+## Backup & restore
+
+```bash
+npm run backup -- --out ../clipsmith-backups/2026-01-01   # consistent SQLite snapshot (VACUUM INTO) + data/jobs + data/uploads
+npm run restore -- ../clipsmith-backups/2026-01-01        # dry-run validation only
+npm run restore -- ../clipsmith-backups/2026-01-01 --force  # stop the server first; current data is moved aside to data.pre-restore-<timestamp>
+```
+
+Backups exclude the regenerable `.ytdlp-cache`. The forced restore stages the backup,
+runs `PRAGMA integrity_check`, swaps it into `CLIPSMITH_DATA_DIR`, and preserves the
+previous data directory next to it for manual rollback. Rendered clips carry a stored
+SHA-256 (`render_checksum`); downloads and batch ZIPs verify it before serving, and
+startup demotes rendered clips that fail probe/checksum re-verification.
 
 ## Troubleshooting
 
@@ -94,4 +187,8 @@ authenticated proxy (set `HOST` accordingly and keep `CLIPSMITH_TOKEN` on).
   needs speech for selection and caption sync.
 - **Disk growing** — each job keeps its source video and rendered clips
   in `data/jobs/<id>/`; deleting a job removes them (including its
-  uploaded source file).
+  uploaded source file). Optionally set `CLIPSMITH_MAX_DATA_BYTES` to
+  reject new jobs/uploads over a total data quota, and
+  `CLIPSMITH_ARCHIVE_RETENTION_DAYS` / `CLIPSMITH_TEMP_RETENTION_HOURS`
+  to prune `.archive` dirs and stale temp files at startup (both
+  disabled by default).

@@ -1,9 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { getConfig } from '../../config.js';
 import { createJobRecord, listJobs } from '../../db/repositories.js';
+import { assertWithinDataQuota } from '../../infra/storage-guard.js';
 import { isPathInside, removeFileSafeSync } from '../../infra/process.js';
 import { cancelJob, enqueueJob } from '../../pipeline/queue.js';
 import { loadSignalsOverview } from '../../pipeline/signals.js';
+import { BadRequestError } from '../errors.js';
 import { readJsonBody, sendJson } from '../io.js';
 import { parseCreateJobInput, requireJobBundle, requireUuid } from '../validators.js';
 
@@ -12,7 +15,7 @@ export async function handleJobCrudRoutes({ req, res, reqUrl, pathname, db, dirs
     const id = reqUrl.searchParams.get('id');
     if (id) {
       const jobId = requireUuid(id);
-      const bundle = requireJobBundle(db, jobId, { includeWords: false });
+      const bundle = requireJobBundle(db, jobId, { includeWords: true });
       sendJson(res, 200, { ...bundle, signals: loadSignalsOverview(dirs.jobsDir, jobId) });
       return true;
     }
@@ -23,13 +26,18 @@ export async function handleJobCrudRoutes({ req, res, reqUrl, pathname, db, dirs
   const jobMatch = pathname.match(/^\/api\/jobs\/([^/]+)$/);
   if (jobMatch && req.method === 'GET') {
     const jobId = requireUuid(jobMatch[1]);
-    const bundle = requireJobBundle(db, jobId, { includeWords: false });
+    const bundle = requireJobBundle(db, jobId, { includeWords: true });
     sendJson(res, 200, { ...bundle, signals: loadSignalsOverview(dirs.jobsDir, jobId) });
     return true;
   }
 
   if (pathname === '/api/jobs' && req.method === 'POST') {
     const body = await readJsonBody(req);
+    try {
+      assertWithinDataQuota(dirs.dataDir, getConfig().server.maxDataBytes);
+    } catch (err) {
+      throw new BadRequestError(err.message);
+    }
     const input = parseCreateJobInput(body, dirs);
     const bundle = createJobRecord(db, input);
     if (!disableWorker) enqueueJob(db, bundle.job.id);

@@ -1,15 +1,19 @@
 import fs from 'node:fs';
 import { withTransaction } from '../../db/connection.js';
-import { getClipById, getJobBundle, listClips } from '../../db/repositories.js';
+import { getClipById, getJobBundle, listClips, updateClipRenderState } from '../../db/repositories.js';
 import { recordClipFeedbackAndLearn } from '../../hermes/memory.js';
 import { buildExcerptForWindow, fmtTime } from '../../hermes/transcript.js';
+import { getDataDirs } from '../../paths.js';
 import { removeFileDeferred } from '../../infra/process.js';
 import { prepareClipSubtitles } from '../../pipeline/media.js';
+import { archiveRemovedClipFiles } from '../../pipeline/reconcile.js';
+import { verifyStoredChecksum } from '../../pipeline/rendered-output-check.js';
 import { buildSrtPathFromAss } from '../../subtitles.js';
 import { VALID_CLIP_STATUSES } from '../constants.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../errors.js';
 import { pipeFileWithErrors, readJsonBody, safeSlug, sendJson, serveVideoFile } from '../io.js';
-import { assertJobIdle, assertSourcePresent, requireClip, requireJobBundle } from '../validators.js';
+import { assertJobIdle, assertSourcePresent, parseHookInput, requireClip, requireJobBundle } from '../validators.js';
+import { handleClipPreviewAndTriageRoutes } from './clip-preview.js';
 
 export async function handleClipRoutes({ req, res, reqUrl, pathname, db, coordinator }) {
   if (pathname === '/api/clips' && req.method === 'GET') {
@@ -28,6 +32,7 @@ export async function handleClipRoutes({ req, res, reqUrl, pathname, db, coordin
         throw new BadRequestError(`${field} must be a string`);
       }
     }
+    const parsedHook = body.hook !== undefined ? parseHookInput(body.hook) : undefined;
     if (body.status !== undefined && !VALID_CLIP_STATUSES.has(body.status)) {
       throw new BadRequestError(`Invalid clip status "${body.status}".`);
     }
@@ -36,6 +41,7 @@ export async function handleClipRoutes({ req, res, reqUrl, pathname, db, coordin
     }
 
     const boundsProvided = body.start_sec !== undefined || body.end_sec !== undefined;
+    const renderAffectingInputProvided = boundsProvided || body.hook !== undefined;
     let nextStart = existing.start_sec;
     let nextEnd = existing.end_sec;
     let nextDuration = existing.duration_sec;
@@ -45,12 +51,15 @@ export async function handleClipRoutes({ req, res, reqUrl, pathname, db, coordin
     let boundsChanged = false;
     let parentBundle = null;
 
-    if (boundsProvided) {
-      assertJobIdle(existing.job_id, 'Cannot change clip trim while rendering or pipeline is active.');
+    if (renderAffectingInputProvided) {
+      assertJobIdle(existing.job_id, 'Cannot change rendered inputs while rendering or pipeline is active.');
       if (coordinator.isClipRendering(existing.id)) {
-        throw new ConflictError('Cannot change clip trim while rendering or pipeline is active.');
+        throw new ConflictError('Cannot change rendered inputs while rendering or pipeline is active.');
       }
       parentBundle = getJobBundle(db, existing.job_id, { includeRuns: false });
+    }
+
+    if (boundsProvided) {
       const maxDur = Number(parentBundle?.job?.duration_sec || 0);
       nextStart = body.start_sec !== undefined ? Number(body.start_sec) : existing.start_sec;
       nextEnd = body.end_sec !== undefined ? Number(body.end_sec) : existing.end_sec;
@@ -69,12 +78,14 @@ export async function handleClipRoutes({ req, res, reqUrl, pathname, db, coordin
       }
     }
 
-    const nextHook = body.hook !== undefined ? body.hook : existing.hook;
+    const nextHook = parsedHook !== undefined ? parsedHook : existing.hook;
     const nextCaption = body.caption !== undefined ? body.caption : existing.caption;
     const nextStatus = body.status !== undefined ? body.status : existing.status;
     const nextReason = body.rejection_reason !== undefined ? body.rejection_reason : existing.rejection_reason;
     const nextThumb = body.thumbnail_concept !== undefined ? body.thumbnail_concept : existing.thumbnail_concept;
-    const invalidateRender = boundsChanged && existing.render_status === 'rendered' ? 1 : 0;
+    const hookChanged = body.hook !== undefined && nextHook !== existing.hook;
+    const renderInputChanged = boundsChanged || hookChanged;
+    const invalidateRender = renderInputChanged && existing.render_status === 'rendered' ? 1 : 0;
 
     let learningUpdates = 0;
     withTransaction(db, () => {
@@ -84,29 +95,45 @@ export async function handleClipRoutes({ req, res, reqUrl, pathname, db, coordin
             start_sec = ?, end_sec = ?, duration_sec = ?, start_label = ?, end_label = ?, excerpt = ?,
             render_status = CASE WHEN ? THEN 'not_rendered' ELSE render_status END,
             render_path = CASE WHEN ? THEN NULL ELSE render_path END,
-            render_url = CASE WHEN ? THEN NULL ELSE render_url END
+            render_url = CASE WHEN ? THEN NULL ELSE render_url END,
+            render_check_json = CASE WHEN ? THEN NULL ELSE render_check_json END,
+            render_checksum = CASE WHEN ? THEN NULL ELSE render_checksum END
         WHERE id = ?
       `).run(
         nextHook, nextCaption, nextStatus, nextReason, nextThumb,
         nextStart, nextEnd, nextDuration, nextStartLabel, nextEndLabel, nextExcerpt,
-        invalidateRender, invalidateRender, invalidateRender, existing.id
+        invalidateRender, invalidateRender, invalidateRender, invalidateRender, invalidateRender, existing.id
       );
 
-      const alreadyTrained = db.prepare(
-        `SELECT COUNT(*) AS c FROM feedback WHERE clip_id = ? AND decision IN ('approved', 'rejected')`
-      ).get(existing.id).c > 0;
-      if (body.status && body.status !== existing.status && !alreadyTrained && (body.status === 'approved' || body.status === 'rejected')) {
-        learningUpdates = recordClipFeedbackAndLearn(db, { ...existing, hook: nextHook }, {
-          decision: body.status,
-          notes: nextReason || `Marked ${body.status} in review`,
-        });
+      const lastFb = db.prepare(
+        `SELECT decision FROM feedback WHERE clip_id = ? AND decision IN ('approved', 'rejected') ORDER BY created_at DESC LIMIT 1`
+      ).get(existing.id);
+      if (body.status && body.status !== existing.status && (body.status === 'approved' || body.status === 'rejected')) {
+        if (!lastFb || lastFb.decision !== body.status) {
+          learningUpdates = recordClipFeedbackAndLearn(db, { ...existing, hook: nextHook }, {
+            decision: body.status,
+            outcomeScale: lastFb ? 1.8 : 1.0,
+            notes: nextReason || (lastFb ? `Reversed ${lastFb.decision} → ${body.status} in review` : `Marked ${body.status} in review`),
+          });
+        }
       }
     });
 
-    if (boundsChanged && parentBundle) {
-      if (invalidateRender && existing.render_path) void removeFileDeferred(existing.render_path);
+    if (renderInputChanged) {
+      if (!parentBundle) parentBundle = getJobBundle(db, existing.job_id, { includeRuns: false });
+      if (invalidateRender && existing.render_path) {
+        try {
+          archiveRemovedClipFiles(existing.job_id, [existing.id], {
+            jobsDir: getDataDirs().jobsDir,
+            reason: 'render-invalidation',
+          });
+        } catch {
+          // Archive is best-effort preservation; fall through to removal below.
+        }
+        if (fs.existsSync(existing.render_path)) void removeFileDeferred(existing.render_path);
+      }
       const updated = getClipById(db, existing.id);
-      if (updated) {
+      if (updated && parentBundle) {
         prepareClipSubtitles(db, existing.job_id, [updated], parentBundle.transcript, {
           subtitleStyle: parentBundle.job.subtitle_style || 'karaoke',
           showHookBanner: parentBundle.job.show_hook_banner !== false,
@@ -117,6 +144,8 @@ export async function handleClipRoutes({ req, res, reqUrl, pathname, db, coordin
     sendJson(res, 200, { ...getClipById(db, existing.id), learningUpdates });
     return true;
   }
+
+  if (await handleClipPreviewAndTriageRoutes({ req, res, pathname, db })) return true;
 
   const clipRenderMatch = pathname.match(/^\/api\/clips\/([^/]+)\/(?:render|rerender)$/);
   if (clipRenderMatch && req.method === 'POST') {
@@ -135,6 +164,11 @@ export async function handleClipRoutes({ req, res, reqUrl, pathname, db, coordin
     const clip = requireClip(db, clipDownloadMatch[1]);
     if (!clip.render_path || !fs.existsSync(clip.render_path)) {
       throw new NotFoundError('Rendered MP4 not available for this clip yet.');
+    }
+    const integrity = await verifyStoredChecksum(clip);
+    if (!integrity.ok) {
+      updateClipRenderState(db, clip.id, { render_status: 'not_rendered', render_path: null, render_url: null, error_message: null });
+      throw new ConflictError('Rendered output failed integrity check; re-render required.');
     }
     serveVideoFile(req, res, clip.render_path, { downloadName: `${safeSlug(clip.hook, 'clip')}.mp4` });
     return true;

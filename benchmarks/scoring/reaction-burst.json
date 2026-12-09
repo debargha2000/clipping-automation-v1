@@ -1,0 +1,1944 @@
+{
+  "durationSec": 180,
+  "preset": "reaction",
+  "targetCount": 1,
+  "segments": [
+    {
+      "start_sec": 0,
+      "end_sec": 6,
+      "text": "Alright just watching quietly for a bit now."
+    },
+    {
+      "start_sec": 8,
+      "end_sec": 14,
+      "text": "Alright just watching quietly for a bit now."
+    },
+    {
+      "start_sec": 16,
+      "end_sec": 22,
+      "text": "Alright just watching quietly for a bit now."
+    },
+    {
+      "start_sec": 24,
+      "end_sec": 29,
+      "text": "Wait wait hold on what is about to happen here?"
+    },
+    {
+      "start_sec": 29.5,
+      "end_sec": 34,
+      "text": "NO WAY THAT ACTUALLY JUST HAPPENED OH MY GOD!"
+    },
+    {
+      "start_sec": 34.5,
+      "end_sec": 38,
+      "text": "Did everyone see that unbelievable reveal?"
+    },
+    {
+      "start_sec": 40,
+      "end_sec": 46,
+      "text": "Alright just watching quietly for a bit now."
+    },
+    {
+      "start_sec": 48,
+      "end_sec": 54,
+      "text": "Alright just watching quietly for a bit now."
+    },
+    {
+      "start_sec": 56,
+      "end_sec": 62,
+      "text": "Alright just watching quietly for a bit now."
+    },
+    {
+      "start_sec": 64,
+      "end_sec": 70,
+      "text": "Alright just watching quietly for a bit now."
+    },
+    {
+      "start_sec": 72,
+      "end_sec": 78,
+      "text": "Alright just watching quietly for a bit now."
+    },
+    {
+      "start_sec": 80,
+      "end_sec": 86,
+      "text": "Alright just watching quietly for a bit now."
+    },
+    {
+      "start_sec": 88,
+      "end_sec": 94,
+      "text": "Alright just watching quietly for a bit now."
+    },
+    {
+      "start_sec": 96,
+      "end_sec": 102,
+      "text": "Alright just watching quietly for a bit now."
+    },
+    {
+      "start_sec": 104,
+      "end_sec": 110,
+      "text": "Alright just watching quietly for a bit now."
+    },
+    {
+      "start_sec": 112,
+      "end_sec": 118,
+      "text": "Alright just watching quietly for a bit now."
+    },
+    {
+      "start_sec": 120,
+      "end_sec": 126,
+      "text": "Alright just watching quietly for a bit now."
+    },
+    {
+      "start_sec": 128,
+      "end_sec": 134,
+      "text": "Alright just watching quietly for a bit now."
+    },
+    {
+      "start_sec": 136,
+      "end_sec": 142,
+      "text": "Alright just watching quietly for a bit now."
+    },
+    {
+      "start_sec": 144,
+      "end_sec": 150,
+      "text": "Alright just watching quietly for a bit now."
+    },
+    {
+      "start_sec": 152,
+      "end_sec": 158,
+      "text": "Alright just watching quietly for a bit now."
+    },
+    {
+      "start_sec": 160,
+      "end_sec": 166,
+      "text": "Alright just watching quietly for a bit now."
+    },
+    {
+      "start_sec": 168,
+      "end_sec": 174,
+      "text": "Alright just watching quietly for a bit now."
+    },
+    {
+      "start_sec": 176,
+      "end_sec": 180,
+      "text": "Alright just watching quietly for a bit now."
+    }
+  ],
+  "audioTimeline": [
+    {
+      "t": 0,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 1,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 2,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 3,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 4,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 5,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 6,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 7,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 8,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 9,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 10,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 11,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 12,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 13,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 14,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 15,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 16,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 17,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 18,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 19,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 20,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 21,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 22,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 23,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 24,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 25,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 26,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 27,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 28,
+      "rms_db": -7,
+      "peak_db": -2
+    },
+    {
+      "t": 29,
+      "rms_db": -7,
+      "peak_db": -2
+    },
+    {
+      "t": 30,
+      "rms_db": -7,
+      "peak_db": -2
+    },
+    {
+      "t": 31,
+      "rms_db": -7,
+      "peak_db": -2
+    },
+    {
+      "t": 32,
+      "rms_db": -7,
+      "peak_db": -2
+    },
+    {
+      "t": 33,
+      "rms_db": -7,
+      "peak_db": -2
+    },
+    {
+      "t": 34,
+      "rms_db": -7,
+      "peak_db": -2
+    },
+    {
+      "t": 35,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 36,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 37,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 38,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 39,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 40,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 41,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 42,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 43,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 44,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 45,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 46,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 47,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 48,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 49,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 50,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 51,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 52,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 53,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 54,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 55,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 56,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 57,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 58,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 59,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 60,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 61,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 62,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 63,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 64,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 65,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 66,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 67,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 68,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 69,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 70,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 71,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 72,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 73,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 74,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 75,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 76,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 77,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 78,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 79,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 80,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 81,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 82,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 83,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 84,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 85,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 86,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 87,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 88,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 89,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 90,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 91,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 92,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 93,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 94,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 95,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 96,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 97,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 98,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 99,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 100,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 101,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 102,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 103,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 104,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 105,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 106,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 107,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 108,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 109,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 110,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 111,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 112,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 113,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 114,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 115,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 116,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 117,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 118,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 119,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 120,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 121,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 122,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 123,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 124,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 125,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 126,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 127,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 128,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 129,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 130,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 131,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 132,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 133,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 134,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 135,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 136,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 137,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 138,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 139,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 140,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 141,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 142,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 143,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 144,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 145,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 146,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 147,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 148,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 149,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 150,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 151,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 152,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 153,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 154,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 155,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 156,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 157,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 158,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 159,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 160,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 161,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 162,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 163,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 164,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 165,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 166,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 167,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 168,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 169,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 170,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 171,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 172,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 173,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 174,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 175,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 176,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 177,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 178,
+      "rms_db": -32,
+      "peak_db": -22
+    },
+    {
+      "t": 179,
+      "rms_db": -32,
+      "peak_db": -22
+    }
+  ],
+  "visualTimeline": [
+    {
+      "t": 0,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 1,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 2,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 3,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 4,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 5,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 6,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 7,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 8,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 9,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 10,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 11,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 12,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 13,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 14,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 15,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 16,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 17,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 18,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 19,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 20,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 21,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 22,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 23,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 24,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 25,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 26,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 27,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 28,
+      "mafd": 18,
+      "sceneScore": 12
+    },
+    {
+      "t": 29,
+      "mafd": 18,
+      "sceneScore": 12
+    },
+    {
+      "t": 30,
+      "mafd": 18,
+      "sceneScore": 12
+    },
+    {
+      "t": 31,
+      "mafd": 18,
+      "sceneScore": 12
+    },
+    {
+      "t": 32,
+      "mafd": 18,
+      "sceneScore": 12
+    },
+    {
+      "t": 33,
+      "mafd": 18,
+      "sceneScore": 12
+    },
+    {
+      "t": 34,
+      "mafd": 18,
+      "sceneScore": 12
+    },
+    {
+      "t": 35,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 36,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 37,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 38,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 39,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 40,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 41,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 42,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 43,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 44,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 45,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 46,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 47,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 48,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 49,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 50,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 51,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 52,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 53,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 54,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 55,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 56,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 57,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 58,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 59,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 60,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 61,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 62,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 63,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 64,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 65,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 66,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 67,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 68,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 69,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 70,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 71,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 72,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 73,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 74,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 75,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 76,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 77,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 78,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 79,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 80,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 81,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 82,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 83,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 84,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 85,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 86,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 87,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 88,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 89,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 90,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 91,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 92,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 93,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 94,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 95,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 96,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 97,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 98,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 99,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 100,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 101,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 102,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 103,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 104,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 105,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 106,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 107,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 108,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 109,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 110,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 111,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 112,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 113,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 114,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 115,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 116,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 117,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 118,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 119,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 120,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 121,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 122,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 123,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 124,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 125,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 126,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 127,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 128,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 129,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 130,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 131,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 132,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 133,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 134,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 135,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 136,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 137,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 138,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 139,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 140,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 141,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 142,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 143,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 144,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 145,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 146,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 147,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 148,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 149,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 150,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 151,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 152,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 153,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 154,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 155,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 156,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 157,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 158,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 159,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 160,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 161,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 162,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 163,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 164,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 165,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 166,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 167,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 168,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 169,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 170,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 171,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 172,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 173,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 174,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 175,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 176,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 177,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 178,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    },
+    {
+      "t": 179,
+      "mafd": 0.4,
+      "sceneScore": 0.2
+    }
+  ],
+  "heatmap": [
+    {
+      "start_sec": 28,
+      "end_sec": 35,
+      "value": 0.93
+    }
+  ],
+  "goldenWindows": [
+    {
+      "start_sec": 24,
+      "end_sec": 38
+    }
+  ]
+}
