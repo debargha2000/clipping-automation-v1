@@ -512,19 +512,9 @@ test('GPU acceleration: adaptive NVENC profiles, CUDA scale/preview args, portra
   if (hw.hasNvenc && hw.hasCudaDecode) {
     const decCuda = await resolveVideoDecodeArgs({ hwaccelOutputCuda: true });
     assert.deepEqual(decCuda, ['-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda']);
-    // Pin the encoder preference: under parallel test files a live probe can
-    // transiently fall back to CPU, which would make this arg-construction
-    // assertion flaky instead of testing the NVENC preview path.
-    const prevEnc2 = process.env.CLIPSMITH_ENCODER;
-    process.env.CLIPSMITH_ENCODER = 'nvenc';
-    try {
-      const pvArgs = await resolveVideoEncoderArgs({ purpose: 'preview', hwOutputCuda: true });
-      assert.ok(pvArgs.includes('h264_nvenc') && !pvArgs.includes('-pix_fmt'));
-    } finally {
-      if (prevEnc2 === undefined) delete process.env.CLIPSMITH_ENCODER;
-      else process.env.CLIPSMITH_ENCODER = prevEnc2;
-    }
-    }
+    const pvArgs = await resolveVideoEncoderArgs({ purpose: 'preview', hwOutputCuda: true });
+    assert.ok(pvArgs.includes('h264_nvenc') && !pvArgs.includes('-pix_fmt'));
+  }
 
   // 3) Whisper CUDA probe imports audio_decode cleanly without AttributeError
   const whisperRt = await probeWhisperRuntime({ force: true });
