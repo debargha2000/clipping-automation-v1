@@ -1,8 +1,14 @@
 {
-  "name": "vite-react-ts-fullstack",
-  "private": true,
+  "name": "clipping-automation-v1",
   "version": "2.0.0",
+  "description": "Local clip automation: ingest VODs, transcribe, score, render vertical Shorts, and publish them to social accounts.",
+  "license": "MIT",
+  "private": true,
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/debargha2000/clipping-automation-v1.git"
+  },
   "engines": {
     "node": ">=22.5"
   },
@@ -35,6 +41,11 @@
     "react-dom": "^19.2.0",
     "react-router-dom": "^7.13.1",
     "tailwindcss": "^4.2.1"
+  },
+  "overrides": {
+    "archiver": {
+      "readdir-glob": "4.0.0"
+    }
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",

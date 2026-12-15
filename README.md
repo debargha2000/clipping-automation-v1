@@ -100,9 +100,10 @@ npm run watch -- ./recordings --once --dry-run   # single aged-file scan
 Requires the ClipSmith server running; set `CLIPSMITH_TOKEN` in the
 environment when the server enforces a mutating token. Uploads go
 through the normal `/api/upload` + `/api/jobs` path, so quotas and
-SSRF/source rules apply. Auto-publishing and multi-user support are
-**not** implemented — they need explicit product decisions (platform
-accounts/OAuth, per-user data isolation) rather than defaults.
+SSRF/source rules apply. Automated publishing is included: connect accounts through OAuth, build a
+clip-to-account fan-out matrix, schedule posts, and track per-target status,
+retries and metrics. Multi-user accounts and per-user data isolation are
+**not** implemented — those need explicit product decisions rather than defaults.
 
 A small labeled corpus ships under `benchmarks/` (regenerate with
 `npm run corpus`; Windows speech synthesis + FFmpeg degradations for
@@ -192,3 +193,7 @@ startup demotes rendered clips that fail probe/checksum re-verification.
   `CLIPSMITH_ARCHIVE_RETENTION_DAYS` / `CLIPSMITH_TEMP_RETENTION_HOURS`
   to prune `.archive` dirs and stale temp files at startup (both
   disabled by default).
+
+## License
+
+MIT — see [LICENSE](LICENSE).
