@@ -41,6 +41,16 @@ npm start              # serves dist/ + API from server/index.js
 State lives in `data/` (`clipsmith.db`, `jobs/<id>/…`, `uploads/`). Running or paused jobs support **Play / Pause** directly from the Dashboard and Job page — pausing or shutting down your PC saves progress across restarts (`.part` downloads via `yt-dlp --continue`, audio extraction, `faster-whisper` partial shards, Hermes chapter checkpoints, and already-rendered clip MP4s) until you click **Play / Resume**. Never-started queued jobs resume automatically. Running or paused jobs can also be cancelled from the job page. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 for the modular server/frontend/test structure and enterprise coding standards.
 
+## Social publishing
+
+Connect platforms once, then publish clips from any job without manual exports.
+
+- **Connect**: Social Accounts page → OAuth for YouTube (Google Cloud Web client), Facebook Pages + Instagram Reels (Meta app), and TikTok (Direct Post). Credentials are encrypted in a local vault; the master key lives outside the data directory or in `CLIPSMITH_SOCIAL_KEY`.
+- **Plan**: Job detail → Publish matrix — pick clips and accounts, set per-account templates (caption/title/hashtags/privacy/cover), choose schedule times, and preview the plan before queuing.
+- **Publish**: the background scheduler drains due targets, stages media to S3/R2 (required for Instagram Reels, optional for Facebook/TikTok pull), respects per-account and platform caps, records every attempt, and pulls metrics back when available.
+- **Safety**: `CLIPSMITH_SOCIAL_PRIVACY_LOCK=1` forces private/unlisted/UNPUBLISHED/SELF_ONLY uploads until you disable it. App-level caps default well below platform limits (YouTube 90 uploads/day and 9,000 units, Instagram 40 posts/300 containers, Facebook 25 Reels, TikTok 12 posts at 5 RPM).
+- **Limits**: single-user only — no per-user data isolation; the queue needs the server running (`CLIPSMITH_SOCIAL_ENABLED=1`). See `.env.example` for every key.
+
 ## Tests
 
 ```bash
