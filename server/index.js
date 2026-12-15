@@ -5,6 +5,9 @@ import { probeHermesCli } from './hermes.js';
 import { pruneJobArchives, pruneStaleTempFiles } from './infra/storage-guard.js';
 import { getDataDirs } from './paths.js';
 import { abortActiveQueue, enqueueJob, recoverInterruptedJobs, verifyRecoveredRenderedOutputs } from './pipeline.js';
+import { drainSocialQueueForShutdown, startSocialScheduler } from './social/queue.js';
+import { syncPublishedTargetMetrics } from './social/feedback.js';
+import { pruneExpiredStagedObjects } from './social/upload.js';
 
 const { port, host } = getConfig().server;
 
@@ -13,10 +16,16 @@ const requeueIds = recoverInterruptedJobs(db);
 for (const jobId of requeueIds) enqueueJob(db, jobId);
 void verifyRecoveredRenderedOutputs(db)
   .then(report => {
-    if (report.demoted > 0) console.log(`[clipsmith] Rendered-output integrity sweep demoted ${report.demoted}/${report.checked} clip(s) for re-render.`);
+    if (report.demoted > 0 || report.backfilled > 0) {
+      const parts = [];
+      if (report.demoted > 0) parts.push(`demoted ${report.demoted}/${report.checked} clip(s) for re-render`);
+      if (report.backfilled > 0) parts.push(`backfilled ${report.backfilled} checksum(s)`);
+      console.log(`[clipsmith] Rendered-output integrity sweep ${parts.join(' and ')}.`);
+    }
   })
   .catch(err => console.error('[clipsmith] Rendered-output integrity sweep failed:', err?.message || err));
 void probeHermesCli();
+startSocialScheduler(db);
 
 const storageCfg = getConfig().server;
 if (storageCfg.archiveRetentionDays > 0 || storageCfg.tempRetentionHours > 0) {
@@ -28,12 +37,21 @@ if (storageCfg.archiveRetentionDays > 0 || storageCfg.tempRetentionHours > 0) {
       if (archives.removedDirs > 0 || temps.removedFiles > 0) {
         console.log(`[clipsmith] Storage pruning removed ${archives.removedDirs} archive dir(s) and ${temps.removedFiles} stale temp file(s).`);
       }
+      void pruneExpiredStagedObjects(db)
+        .then(r => { if (r.deleted > 0) console.log(`[clipsmith] Removed ${r.deleted} expired S3/R2 staged clip(s).`); })
+        .catch(() => {});
     } catch (err) {
       console.error('[clipsmith] Storage pruning failed:', err?.message || err);
     }
   }, 1000);
   pruneTimer.unref?.();
 }
+
+const s3PruneInterval = setInterval(() => {
+  void pruneExpiredStagedObjects(db).catch(() => {});
+  if (getConfig().social.enabled) void syncPublishedTargetMetrics(db).catch(() => {});
+}, 4 * 3_600_000);
+s3PruneInterval.unref?.();
 
 const server = createApp();
 server.listen(port, host, () => {
@@ -59,6 +77,7 @@ async function shutdown(signal) {
       server.closeIdleConnections?.();
     });
     await abortActiveQueue({ mode: 'pause', timeoutMs: 3000 });
+    await drainSocialQueueForShutdown();
     closeDb();
   } catch (err) {
     console.error('[clipsmith] Error during shutdown:', err);

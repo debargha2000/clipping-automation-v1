@@ -13,6 +13,28 @@ export function formatEta(seconds) {
   return `${sec}s`;
 }
 
+export function formatBytes(bytes) {
+  const value = Number(bytes);
+  if (!Number.isFinite(value) || value < 0) return 'unknown size';
+  if (value < 1024) return `${Math.round(value)} B`;
+  const units = ['KiB', 'MiB', 'GiB', 'TiB'];
+  let scaled = value;
+  for (const unit of units) {
+    scaled /= 1024;
+    if (scaled < 1024 || unit === 'TiB') return `${scaled.toFixed(1)} ${unit}`;
+  }
+  return 'unknown size';
+}
+
+function parseHumanBytes(raw) {
+  const match = /^~?(\d+(?:\.\d+)?)\s*(B|KB|MB|GB|TB|KiB|MiB|GiB|TiB)$/i.exec(String(raw || ''));
+  if (!match) return null;
+  const unit = match[2].toLowerCase();
+  const binary = unit.includes('i');
+  const index = { b: 0, kb: 1, mb: 2, gb: 3, tb: 4, kib: 1, mib: 2, gib: 3, tib: 4 }[unit];
+  return Number(match[1]) * (binary ? 1024 : 1000) ** index;
+}
+
 export function createYtdlpProgressParser(report) {
   let trackIdx = 0;
   let lastRawPct = 0;
@@ -55,6 +77,8 @@ export function createYtdlpProgressParser(report) {
       const size = dlMatch[2].replace(/^~/, '');
       const speed = dlMatch[3];
       const eta = dlMatch[4] && dlMatch[4] !== 'Unknown' ? dlMatch[4] : '…';
+      const totalBytes = parseHumanBytes(size);
+      const received = totalBytes == null ? '' : ` (~${formatBytes(totalBytes * pct / 100)} received)`;
       // Map stream 1 (heavy video) -> 16..74%, stream 2 (audio) -> 74..88% so progress never jumps back.
       const overall = trackIdx === 1
         ? 16 + Math.round(pct * 0.58)
@@ -65,7 +89,7 @@ export function createYtdlpProgressParser(report) {
       lastPct = overall;
       lastEmitAt = now;
       const label = trackIdx === 1 ? 'track 1/2 (video)' : 'track 2/2 (audio)';
-      report(overall, `Downloading ${label}: ${pct.toFixed(1)}% of ${size} @ ${speed} · ETA ${eta}`);
+      report(overall, `Downloading ${label}: ${pct.toFixed(1)}% of ${size}${received} @ ${speed} · ETA ${eta}`);
     }
   };
 }

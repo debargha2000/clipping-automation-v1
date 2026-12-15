@@ -235,6 +235,24 @@ test('Manual clip POST, trim bounds PUT cache invalidation, and job options API'
     assert.equal(trimmed.render_status, 'not_rendered');
     assert.equal(fs.existsSync(fakeMp4), false);
 
+    fs.writeFileSync(fakeMp4, 'crop-old-mp4');
+    db.prepare("UPDATE clips SET render_status = 'rendered', render_path = ?, render_url = ? WHERE id = ?")
+      .run(fakeMp4, `/media/jobs/${job.id}/clips/${manualClip.id}.mp4`, manualClip.id);
+    const cropRes = await fetch(`${base}/api/clips`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: manualClip.id, framing_x: 0.8 }),
+    });
+    assert.equal(cropRes.status, 200);
+    const cropped = await cropRes.json();
+    assert.equal(cropped.framing_x, 0.8);
+    assert.equal(cropped.render_status, 'not_rendered');
+    assert.equal(fs.existsSync(fakeMp4), false, 'changing crop must invalidate the old render');
+    assert.equal((await fetch(`${base}/api/clips`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: manualClip.id, framing_x: 1.5 }),
+    })).status, 400);
+
     const health = await (await fetch(`${base}/api/health`)).json();
     assert.ok(health.resources && health.resources.cpuCount >= 1 && health.resources.renderWorkers >= 1);
     assert.ok(Array.isArray(health.hermes?.reasoningCaps?.supportedEfforts));

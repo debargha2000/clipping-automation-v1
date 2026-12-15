@@ -59,7 +59,7 @@ function sumSegmentDurations(segments) {
   return (segments || []).reduce((sum, s) => sum + Math.max(0, Number(s.duration || 0)), 0);
 }
 
-export function evaluateMediaQuality({ durationSec = 0, loudness = null, silenceSec = 0, blackSec = 0 } = {}) {
+export function evaluateMediaQuality({ durationSec = 0, loudness = null, silenceSec = 0, blackSec = 0, silenceStrict = true } = {}) {
   const dur = Math.max(0, Number(durationSec) || 0);
   const silence = Math.max(0, Number(silenceSec) || 0);
   const black = Math.max(0, Number(blackSec) || 0);
@@ -69,7 +69,9 @@ export function evaluateMediaQuality({ durationSec = 0, loudness = null, silence
   const warnings = [];
 
   if (silence > MEDIA_QA_MIN_DOMINANT_SEC && silenceRatio > MEDIA_QA_DOMINANT_RATIO) {
-    failures.push(`mostly silent (${silence.toFixed(2)}s of ${dur.toFixed(2)}s)`);
+    const message = `mostly silent (${silence.toFixed(2)}s of ${dur.toFixed(2)}s)`;
+    if (silenceStrict) failures.push(message);
+    else warnings.push(message);
   }
   if (black > MEDIA_QA_MIN_DOMINANT_SEC && blackRatio > MEDIA_QA_DOMINANT_RATIO) {
     // Dark scenes and letterboxed content can legitimately be mostly black;
@@ -99,7 +101,7 @@ export function evaluateMediaQuality({ durationSec = 0, loudness = null, silence
   };
 }
 
-export async function measureRenderedMediaQuality(outputPath, durationSec, { onChild = null } = {}) {
+export async function measureRenderedMediaQuality(outputPath, durationSec, { onChild = null, silenceStrict = true } = {}) {
   const { ffmpeg } = resolveBinaries();
   const dur = Math.max(0.1, Number(durationSec) || 0.1);
   const warnings = [];
@@ -109,7 +111,7 @@ export async function measureRenderedMediaQuality(outputPath, durationSec, { onC
 
   if (!ffmpeg) {
     warnings.push('media quality probe skipped: ffmpeg not found');
-    return { ...evaluateMediaQuality({ durationSec: dur, loudness, silenceSec, blackSec }), warnings };
+    return { ...evaluateMediaQuality({ durationSec: dur, loudness, silenceSec, blackSec, silenceStrict }), warnings };
   }
 
   const hw = await probeHardwareCapabilities();
@@ -152,6 +154,6 @@ export async function measureRenderedMediaQuality(outputPath, durationSec, { onC
     blackSec = sumSegmentDurations(parseBlackSegments(combined));
   }
 
-  const evaluated = evaluateMediaQuality({ durationSec: dur, loudness, silenceSec, blackSec });
+  const evaluated = evaluateMediaQuality({ durationSec: dur, loudness, silenceSec, blackSec, silenceStrict });
   return { ...evaluated, warnings: [...warnings, ...evaluated.warnings] };
 }

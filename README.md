@@ -3,12 +3,13 @@
 Turn a local recording or a finished VOD URL into a batch of vertical
 (1080x1920) Shorts clips — locally, with no paid transcription APIs.
 
-Pipeline: **ingest** (local file upload or strict continuous non-HLS `yt-dlp` VOD download + YouTube `heatmap`/chapters, with continuity guard + local source/transcript cache reuse) → **transcribe & signal profiling** (FFmpeg 16 kHz WAV + multi-threaded faster-whisper word timestamps + NumPy 1 Hz acoustic dynamics + parallel FFmpeg `scdet` visual scene/motion analysis) → **score** (bounded-parallel chaptered peak-anchored selection via Hermes CLI `medium` reasoning default with multimodal hotspots & learned heuristic weights, skipping filler chapters in `all_best` mode) → **cut/edit** (setup→climax→payoff + word/sentence breath snapping, karaoke/bold/clean ASS+SRT captions, manual timeline trimming) → **render** (time-stratified Top-N upfront + on-demand 9:16 `dynamic_crop` / `blur_fit` / `center_crop` / `split_screen` H.264 MP4 with auto `h264_nvenc` GPU acceleration & A/V sync verification) → **package** (inline/source segment previews, per-clip MP4/SRT downloads, batch ZIP with manifest).
+Pipeline: **ingest** (local file upload or strict continuous non-HLS `yt-dlp` VOD download + YouTube `heatmap`/chapters, live byte progress, continuity guard + local source/transcript cache reuse) → **transcribe & signal profiling** (FFmpeg 16 kHz WAV + multi-threaded faster-whisper word timestamps + NumPy 1 Hz acoustic dynamics + parallel FFmpeg `scdet` visual scene/motion analysis) → **score** (bounded-parallel chaptered peak-anchored selection via Hermes CLI `medium` reasoning default with multimodal hotspots & learned heuristic weights, skipping filler chapters in `all_best` mode) → **cut/edit** (setup→climax→payoff + word/sentence breath snapping, karaoke/bold/clean ASS+SRT captions, manual timeline trimming & horizontal crop focus) → **render** (time-stratified Top-N upfront + on-demand 9:16 `dynamic_crop` / `blur_fit` / `center_crop` / `split_screen` H.264 MP4 with auto `h264_nvenc` GPU acceleration, A/V sync verification, silence/black/loudness QA warnings) → **package & publish** (SHA-256 verified `/media` streaming, per-clip MP4/SRT downloads, batch ZIP with manifest, and multi-account OAuth batch publishing to YouTube Shorts, Instagram Reels, Facebook Reels, and TikTok).
 
-Approving/rejecting clips and submitting post-publish metrics trains the
-heuristic memory weights in SQLite; re-scoring re-ranks clips with the
-updated weights. Clip identity (and its feedback history) is preserved
-across re-scores of the same window.
+Approving/rejecting clips, editing trims/horizontal framing, and syncing or entering
+post-publish metrics trains the heuristic memory weights in SQLite; re-scoring
+re-ranks clips with the updated weights. Clip identity (and its feedback history)
+is preserved across re-scores of the same window. See [CHANGELOG.md](CHANGELOG.md)
+for release history (`v3.0.0`).
 
 ## Requirements
 
@@ -100,10 +101,19 @@ npm run watch -- ./recordings --once --dry-run   # single aged-file scan
 Requires the ClipSmith server running; set `CLIPSMITH_TOKEN` in the
 environment when the server enforces a mutating token. Uploads go
 through the normal `/api/upload` + `/api/jobs` path, so quotas and
-SSRF/source rules apply. Automated publishing is included: connect accounts through OAuth, build a
-clip-to-account fan-out matrix, schedule posts, and track per-target status,
-retries and metrics. Multi-user accounts and per-user data isolation are
-**not** implemented — those need explicit product decisions rather than defaults.
+SSRF/source rules apply.
+
+## Multi-Account Social Publishing (`/social` & `/publish`)
+
+ClipSmith v3 includes an automated batch publisher for distributing rendered clips across connected creator accounts:
+
+- **Supported platforms:** **YouTube Shorts** (`youtube.upload`, `youtube.readonly`), **Instagram Reels** (Instagram Professional account linked to a Facebook Page, requires public HTTPS S3/R2 staging), **Facebook Reels** (Pages), and **TikTok Direct Post** (`FILE_UPLOAD` chunked transfer or `PULL_FROM_URL`).
+- **Encrypted Credential Vault:** OAuth 2.0 PKCE tokens are encrypted with AES-256-GCM (`CLIPSMITH_SOCIAL_KEY` or `%LOCALAPPDATA%\ClipSmith\social-vault.key` on Windows), refreshed with in-flight deduplication, and redacted from error logs and API responses.
+- **In-App OAuth Checklist & Fan-Out Matrix:** `/social` displays per-platform credential status, exact copyable callback URLs, quota meters, and per-account caption/hashtag/spacing templates (enforcing distinct normalized captions per clip across accounts). `/jobs/:id` provides a clip-by-account **Publish Matrix** with dry-run scheduling before queueing.
+- **Safety Lock & Rate Governance:** `CLIPSMITH_SOCIAL_ENABLED=1` activates the queue dispatcher; `CLIPSMITH_SOCIAL_PRIVACY_LOCK=1` (default) clamps uploads to `private` / `unlisted` / `UNPUBLISHED` / `SELF_ONLY` until explicitly set to `0`. Enforces per-platform 24h rolling and YouTube PT-midnight safety caps, minimum inter-post spacing, crash recovery, pre-retry remote verification dedupe, and automatic 4-hour S3/R2 TTL pruning (`CLIPSMITH_SOCIAL_S3_TTL_HOURS`).
+- **Post-Publish Analytics Sync:** Click **Sync stats** in `/publish` (or wait for the 4-hour periodic sync / enter metrics manually in the target inspector) to pull views, likes, comments, and shares from YouTube, Instagram, and Facebook into `publish_metrics` (`source = 'api_sync'`) and feed them back into `hermes_memory`. *(TikTok remains manual unless `video.list` scope is added and approved.)*
+
+Multi-user accounts and per-user server isolation are **not** implemented — those need explicit product decisions rather than single-operator defaults.
 
 A small labeled corpus ships under `benchmarks/` (regenerate with
 `npm run corpus`; Windows speech synthesis + FFmpeg degradations for
@@ -113,7 +123,7 @@ labels by construction, see `benchmarks/manifest.json`):
 ```bash
 npm run benchmark -- --only transcription-cases --cases-dir benchmarks/transcription
 npm run benchmark -- --only scoring-cases --cases-dir benchmarks/scoring
-npm run tune-weights   # print-only grid search over signal-channel multipliers; never writes production weights
+npm run tune-weights   # print-only grid search over signal-channel multipliers & --boundary-grid window scales; never writes production weights
 ```
 
 Current synthetic baselines: transcription WER/CER 0.0 across clean
@@ -145,6 +155,12 @@ See `.env.example` for every knob. Highlights:
 | `*_IDLE_TIMEOUT_MS` / `HERMES_TIMEOUT_MS` | `0` (disabled) | Optional subprocess idle/total timeouts (unset/0 = no timeouts) |
 | `YTDLP_MAX_FILESIZE_MB` | unset | Optional download cap (a free-disk precheck always runs) |
 | `FFMPEG_BIN` / `FFPROBE_BIN` / `YTDLP_BIN` / `PYTHON_BIN` / `HERMES_BIN` | auto-detected | Binary overrides |
+| `CLIPSMITH_SOCIAL_ENABLED` / `CLIPSMITH_SOCIAL_PRIVACY_LOCK` | `0` / `1` (`1` / `1` in `.env.example`) | Enable queue scheduler and enforce private/unlisted/unpublished safety lock until `0` |
+| `CLIPSMITH_SOCIAL_KEY` / `CLIPSMITH_SOCIAL_KEY_FILE` | auto keyfile | Optional 64-hex / base64 32-byte AES-256-GCM vault key (`%LOCALAPPDATA%\ClipSmith\social-vault.key` default) |
+| `YOUTUBE_CLIENT_ID` / `YOUTUBE_CLIENT_SECRET` | unset | Google OAuth Web App credentials + `YOUTUBE_DAILY_UPLOAD_CAP` (`90`) / `YOUTUBE_DAILY_UNIT_CAP` (`9000`) |
+| `META_APP_ID` / `META_APP_SECRET` | unset | Meta app credentials for FB + linked IG Business Reels (`IG_DAILY_POST_CAP=40`, `FB_DAILY_REEL_CAP=25`) |
+| `TIKTOK_CLIENT_KEY` / `TIKTOK_CLIENT_SECRET` / `TIKTOK_TRANSFER_MODE` | unset / `FILE_UPLOAD` | TikTok Direct Post OAuth credentials (`TIKTOK_DAILY_POST_CAP=12`, `TIKTOK_RPM_CAP=5`) |
+| `CLIPSMITH_S3_*` / `CLIPSMITH_SOCIAL_S3_TTL_HOURS` | unset / `12` | Public HTTPS S3/R2 bucket (`ENDPOINT`, `REGION`, `BUCKET`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY`, `PUBLIC_BASE_URL`) + orphan TTL sweep hours |
 
 ## Security model
 
@@ -171,12 +187,17 @@ npm run restore -- ../clipsmith-backups/2026-01-01 --force  # stop the server fi
 
 Backups exclude the regenerable `.ytdlp-cache`. The forced restore stages the backup,
 runs `PRAGMA integrity_check`, swaps it into `CLIPSMITH_DATA_DIR`, and preserves the
-previous data directory next to it for manual rollback. Rendered clips carry a stored
-SHA-256 (`render_checksum`); downloads and batch ZIPs verify it before serving, and
-startup demotes rendered clips that fail probe/checksum re-verification.
+previous data directory next to it for manual rollback. Rendered clips carry a stored SHA-256 (`render_checksum`); downloads,
+`/media` streaming, and batch ZIPs verify it before serving, and startup
+demotes rendered clips that fail probe/checksum re-verification. If you
+connect social accounts, back up `%LOCALAPPDATA%\ClipSmith\social-vault.key`
+(or store `CLIPSMITH_SOCIAL_KEY` safely outside git) alongside your DB snapshot
+so encrypted tokens remain decryptable on another machine.
 
 ## Troubleshooting
 
+- **Social Connect buttons show `setup env`** — add your platform client ID/secret pairs to `.env`, set `PORT=3001` so callback URLs match `http://127.0.0.1:3001/api/social/accounts/<platform>/callback`, and restart `npm run dev` (check `/social` → *OAuth & .env Setup Checklist* to copy exact callback URLs).
+- **Instagram OAuth finds no accounts** — Instagram Graph publishing requires an Instagram Professional (Business/Creator) account linked to a Facebook Page you manage, plus public HTTPS `CLIPSMITH_S3_*` staging.
 - **Whisper stage fails with ModuleNotFound** — delete `.venv` and rerun
   `npm run dev` (it reinstalls from `requirements.txt`), or check
   `/setup` diagnostics.

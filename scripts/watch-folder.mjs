@@ -53,11 +53,11 @@ const token = String(process.env.CLIPSMITH_TOKEN || '').trim();
 const headers = token ? { 'X-ClipSmith-Token': token } : {};
 
 async function submitFile(entry) {
-  const fileBuffer = await fs.promises.readFile(entry.path);
   const uploadRes = await fetch(`${args.baseUrl}/api/upload`, {
     method: 'POST',
     headers: { ...headers, 'Content-Type': 'application/octet-stream', 'X-Filename': encodeURIComponent(entry.name) },
-    body: fileBuffer,
+    body: fs.createReadStream(entry.path),
+    duplex: 'half',
   });
   if (!uploadRes.ok) throw new Error(`upload failed (${uploadRes.status}): ${await uploadRes.text()}`);
   const uploaded = await uploadRes.json();

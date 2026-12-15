@@ -1,4 +1,5 @@
 import { updateClipRenderState, updateJob } from '../db/repositories.js';
+import { computeFileSha256 } from '../infra/fs-cache.js';
 import { killProcessTree } from '../infra/process.js';
 import { isReusableRenderedOutput } from './rendered-output-check.js';
 import { computeResourcePlan } from './resources.js';
@@ -159,6 +160,7 @@ export function recoverInterruptedJobs(db) {
 /**
  * Re-verify rendered outputs recorded in the DB (probe + stored checksum when present).
  * Clips failing integrity are demoted to not_rendered so they are re-rendered instead of served.
+ * Legacy clips that pass the probe but have no stored checksum get one backfilled.
  */
 export async function verifyRecoveredRenderedOutputs(db, { concurrency = 4 } = {}) {
   const rows = db.prepare(`
@@ -168,6 +170,7 @@ export async function verifyRecoveredRenderedOutputs(db, { concurrency = 4 } = {
   `).all();
   let verified = 0;
   let demoted = 0;
+  let backfilled = 0;
   await runWithConcurrencyPool(rows, concurrency, async row => {
     const result = await isReusableRenderedOutput({
       render_status: 'rendered',
@@ -177,6 +180,15 @@ export async function verifyRecoveredRenderedOutputs(db, { concurrency = 4 } = {
     });
     if (result.ok) {
       verified++;
+      if (!row.render_checksum) {
+        try {
+          const checksum = await computeFileSha256(row.render_path);
+          updateClipRenderState(db, row.id, { render_checksum: checksum });
+          backfilled++;
+        } catch {
+          // Hash or persistence failed (e.g. DB closing during shutdown); retry on the next sweep.
+        }
+      }
       return;
     }
     try {
@@ -188,7 +200,7 @@ export async function verifyRecoveredRenderedOutputs(db, { concurrency = 4 } = {
       // DB may be closing during shutdown; the next render-stage reuse check will also catch this.
     }
   });
-  return { checked: rows.length, verified, demoted };
+  return { checked: rows.length, verified, demoted, backfilled };
 }
 
 export function enqueueJob(db, jobId, { fromStage = null, resume = false } = {}) {

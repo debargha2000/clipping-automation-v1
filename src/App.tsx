@@ -5,7 +5,9 @@ import Dashboard from './pages/Dashboard';
 import NewJob from './pages/NewJob';
 import JobDetail from './pages/JobDetail';
 import Hermes from './pages/Hermes';
+import PublishQueue from './pages/PublishQueue';
 import Setup from './pages/Setup';
+import SocialAccounts from './pages/SocialAccounts';
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
   state = { error: null as string | null };
@@ -47,6 +49,8 @@ export default function App() {
             <Route path="/" element={<Dashboard />} />
             <Route path="/new" element={<NewJob />} />
             <Route path="/jobs/:id" element={<JobDetail />} />
+            <Route path="/social" element={<SocialAccounts />} />
+            <Route path="/publish" element={<PublishQueue />} />
             <Route path="/hermes" element={<Hermes />} />
             <Route path="/setup" element={<Setup />} />
             <Route path="*" element={<NotFound />} />

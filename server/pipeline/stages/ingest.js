@@ -7,7 +7,7 @@ import { getDiskFreeBytes, readJsonSafe, removeFileSafeSync, runProcess } from '
 import { assertPublicSourceUrl } from '../../infra/url-guard.js';
 import { resolveBinaries } from '../../paths.js';
 import { probeMedia } from '../media.js';
-import { createYtdlpProgressParser, formatEta } from '../progress.js';
+import { createYtdlpProgressParser, formatBytes, formatEta } from '../progress.js';
 import { verifyMediaContinuity } from '../seek-guard.js';
 import { extractYtdlpSignals } from '../signals.js';
 import { copyCachedJobArtifacts } from './signal-cache.js';
@@ -182,17 +182,21 @@ export async function executeIngestStage({ db, jobId, jobsDir, jobDir, fromStage
     }
 
     const expectedBytes = Number(info.filesize_approx || info.filesize || 0);
+    const freeBytes = getDiskFreeBytes(jobDir);
     if (expectedBytes > 0) {
-      const free = getDiskFreeBytes(jobDir);
-      if (free > 0 && free < expectedBytes * 1.2) {
-        throw new Error(`Not enough free disk space (needs ~${(expectedBytes / 1e9).toFixed(1)} GB, ${(free / 1e9).toFixed(1)} GB free).`);
+      if (freeBytes > 0 && freeBytes < expectedBytes * 1.2) {
+        throw new Error(`Not enough free disk space (needs ~${(expectedBytes / 1e9).toFixed(1)} GB, ${(freeBytes / 1e9).toFixed(1)} GB free).`);
       }
     }
     const hasPart = fs.existsSync(jobDir) && fs.readdirSync(jobDir).some(f => f.startsWith('source') && f.includes('.part'));
-  report(hasPart ? 18 : 16, hasPart ? `Resuming ${maxHeight}p VOD download from saved .part data…` : `Downloading continuous ${maxHeight}p VOD stream…`);
+  const diskNote = freeBytes > 0 ? ` · ${formatBytes(freeBytes)} free disk` : '';
+  report(hasPart ? 18 : 16, `${hasPart ? `Resuming ${maxHeight}p VOD download from saved .part data…` : `Downloading continuous ${maxHeight}p VOD stream…`}${diskNote}`);
   const dlArgs = buildYtdlpDownloadArgs({ url: currentJob.stream_url, jobDir, maxHeight, maxFilesizeMb: ytdlpMaxFilesizeMb, jsRuntimeArgs, ffmpeg });
   let lastReportAt = 0;
-  const parseDlProgress = createYtdlpProgressParser((pct, note) => report(pct, note));
+  const parseDlProgress = createYtdlpProgressParser((pct, note) => {
+    const free = getDiskFreeBytes(jobDir);
+    report(pct, `${note}${free > 0 ? ` · ${formatBytes(free)} free disk` : ''}`);
+  });
   const parseMetaLog = chunk => {
     if (Date.now() - lastReportAt < 500) return;
     if (/Solving JS challenges|Downloading webpage/i.test(chunk)) { lastReportAt = Date.now(); report(11, 'Solving YouTube challenge & fetching stream formats…'); }

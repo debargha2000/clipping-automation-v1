@@ -7,6 +7,7 @@ import { FeedbackModal, RejectModal } from '../components/jobs/ClipModals';
 import { ExcitementTimeline } from '../components/jobs/ExcitementTimeline';
 import { JobDetailHeader } from '../components/jobs/JobDetailHeader';
 import { JobStoragePanel } from '../components/jobs/JobStoragePanel';
+import { PublishMatrixPanel } from '../components/jobs/PublishMatrixPanel';
 import { StageTimeline } from '../components/jobs/StageTimeline';
 import { TranscriptAccordion } from '../components/jobs/TranscriptAccordion';
 import { LoadingCard } from '../components/ui/Primitives';
@@ -100,6 +101,13 @@ export default function JobDetail() {
         onError={setErr}
       />
 
+      <PublishMatrixPanel
+        jobId={job.id}
+        clips={clips}
+        onNotice={setNotice}
+        onError={setErr}
+      />
+
       <ExcitementTimeline
         signals={signals}
         durationSec={job.duration_sec}
@@ -161,6 +169,7 @@ export default function JobDetail() {
               jobId={job.id}
               clip={c}
               selected={c.id === selectedClipId}
+              canAdjustCrop={Number(job.video_width) > Number(job.video_height || 0) && job.reframe_mode !== 'split_screen'}
               maxDurationSec={Number(job.duration_sec || 0)}
               rerendering={busyAction === `rerender:${c.id}`}
               onUpdate={patch => updateClip(c, patch)}

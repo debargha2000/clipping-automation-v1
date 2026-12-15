@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { VALID_REASONINGS } from './db/constants.js';
+import { readSocialConfig } from './social/config.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_ROOT = path.resolve(__dirname, '..');
@@ -89,9 +90,11 @@ export function getConfig(env = process.env) {
       encoder: readStr(env, 'CLIPSMITH_ENCODER', 'auto').toLowerCase(),
       resourceMode: readEnum(env, 'CLIPSMITH_RESOURCE_MODE', VALID_RESOURCE_MODES, 'auto'),
       renderTimeoutMs: readInt(env, 'RENDER_TIMEOUT_MS', 0, { min: 0 }),
+      renderQaSilenceStrict: readBool(env, 'CLIPSMITH_RENDER_QA_SILENCE_STRICT', true),
       renderConcurrency: readInt(env, 'RENDER_CONCURRENCY', 0, { min: 0, max: 12 }),
       framingConcurrency: readInt(env, 'FRAMING_CONCURRENCY', 0, { min: 0, max: 16 }),
       jobConcurrency: readInt(env, 'JOB_CONCURRENCY', 0, { min: 0, max: 4 }),
     },
+    social: readSocialConfig(env),
   };
 }

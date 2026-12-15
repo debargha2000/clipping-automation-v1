@@ -61,15 +61,24 @@ function segmentExcitementCount(text) {
   return lexMatches + punctMatches;
 }
 
-export function snapPeakWindowBounds({ peakSec, durationSec, sortedSegs, wps, audioZ, lexical = [], curve = [] }) {
+export function snapPeakWindowBounds({ peakSec, durationSec, sortedSegs, wps, audioZ, lexical = [], curve = [], boundsScale = null }) {
   const dur = Math.max(2, Number(durationSec) || 30);
   const shortClip = dur < 40;
   const minLen = shortClip ? Math.max(3, Math.floor(dur / 4)) : 12;
   const maxLen = Math.min(58, dur);
 
+  // Optional tuning-only override (benchmark/print paths): scales the lead/tail targets AFTER
+  // the short-clip scaling above. Null/1 multipliers keep production behavior byte-identical.
+  const scaleMultiplier = value => {
+    const n = Number(value);
+    return Number.isFinite(n) && n >= 0 ? n : 1;
+  };
+  const leadScale = boundsScale == null ? 1 : scaleMultiplier(boundsScale.lead);
+  const tailScale = boundsScale == null ? 1 : scaleMultiplier(boundsScale.tail);
+
   // Balanced setup->climax->payoff targets so lead doesn't drag back into dead pre-setup filler.
-  const idealLead = shortClip ? Math.min(5, dur * 0.4) : 8;
-  const idealTail = shortClip ? Math.min(5, dur * 0.35) : 9;
+  const idealLead = (shortClip ? Math.min(5, dur * 0.4) : 8) * leadScale;
+  const idealTail = (shortClip ? Math.min(5, dur * 0.35) : 9) * tailScale;
 
   let start = Math.max(0, peakSec - idealLead);
   let end = Math.min(dur, peakSec + idealTail);

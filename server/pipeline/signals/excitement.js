@@ -31,6 +31,7 @@ export function buildMultimodalProfile({
   heatmap = [],
   preset = 'gaming',
   signalWeights = null,
+  hotspotBounds = null,
 }) {
   const dur = Math.max(2, Number(durationSec) || 30);
   const totalSecs = Math.max(2, Math.ceil(dur));
@@ -143,7 +144,7 @@ export function buildMultimodalProfile({
     if (hotspots.length >= maxHotspots) break;
     if (hotspots.some(h => Math.abs(h.peak_sec - c.t) < minPeakSep)) continue;
 
-    const bounds = snapPeakWindowBounds({ peakSec: c.t, durationSec: dur, sortedSegs, wps, audioZ: rawAudioZ, lexical, curve: smoothed });
+    const bounds = snapPeakWindowBounds({ peakSec: c.t, durationSec: dur, sortedSegs, wps, audioZ: rawAudioZ, lexical, curve: smoothed, boundsScale: hotspotBounds });
     const winSlice = perSec.slice(Math.max(0, Math.floor(bounds.start_sec)), Math.min(totalSecs, Math.ceil(bounds.end_sec)));
     const stats = summarizeSliceStats(winSlice, 0);
 

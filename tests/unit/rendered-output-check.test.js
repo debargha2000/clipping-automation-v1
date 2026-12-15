@@ -161,6 +161,31 @@ test('media quality evaluation fails only dominant silence/black and warns on lo
   assert.match(darkButAudible.warnings.join('; '), /mostly black/);
 });
 
+test('media quality evaluation downgrades dominant silence to a warning when silenceStrict is false', () => {
+  const relaxed = evaluateMediaQuality({
+    durationSec: 10,
+    loudness: null,
+    silenceSec: 8,
+    blackSec: 0,
+    silenceStrict: false,
+  });
+  assert.equal(relaxed.ok, true);
+  assert.equal(relaxed.failures.length, 0);
+  assert.match(relaxed.warnings.join('; '), /mostly silent/);
+});
+
+test('media quality evaluation still hard-fails essentially silent loudness when silenceStrict is false', () => {
+  const essentiallySilent = evaluateMediaQuality({
+    durationSec: 10,
+    loudness: { integratedLufs: -70, truePeakDb: -60, lra: 0 },
+    silenceSec: 1,
+    blackSec: 0,
+    silenceStrict: false,
+  });
+  assert.equal(essentiallySilent.ok, false);
+  assert.match(essentiallySilent.failures.join('; '), /essentially silent/);
+});
+
 async function generateTestMp4(outPath, { size = '1080x1920', duration = 2, tone = true } = {}) {
   const { ffmpeg } = resolveBinaries();
   assert.ok(ffmpeg, 'ffmpeg required for rendered output fixture');

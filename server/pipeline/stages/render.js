@@ -43,29 +43,34 @@ export async function executeRenderStage({ db, jobId, jobDir, act, registerChild
   const sourceMeta = latestJob.source_path ? await probeMedia(latestJob.source_path, { onChild: registerChild }).catch(() => null) : null;
   const reframeMode = latestJob.reframe_mode || 'blur_fit';
   const cropPlans = new Map();
-  const needsFraming = (reframeMode === 'dynamic_crop' || reframeMode === 'split_screen') && Number(latestJob.video_width) > Number(latestJob.video_height || 0);
+  const landscapeSource = Number(latestJob.video_width) > Number(latestJob.video_height || 0);
+  const automaticFraming = landscapeSource && ['dynamic_crop', 'split_screen'].includes(reframeMode);
+  const manualFraming = landscapeSource ? pendingClips.filter(clip => clip.framing_x != null) : [];
+  const frameTargets = automaticFraming ? pendingClips : manualFraming;
+  const needsFraming = frameTargets.length > 0;
 
   if (needsFraming && pendingClips.length > 0) {
     let framingDone = 0;
     const frameStartAt = Date.now();
-    updateStage(db, jobId, 'render', { progress: 5, note: `Analyzing subject framing 0/${pendingClips.length} (${plan.framingWorkers}x CPU workers)…` });
-    await runWithConcurrencyPool(pendingClips, plan.framingWorkers, async clip => {
+    updateStage(db, jobId, 'render', { progress: 5, note: `Analyzing subject framing 0/${frameTargets.length} (${plan.framingWorkers}x CPU workers)…` });
+    await runWithConcurrencyPool(frameTargets, plan.framingWorkers, async clip => {
       if (act.cancelled || act.pauseRequested) return;
-      const cp = await analyzeDynamicCrop({
-        sourcePath: latestJob.source_path,
-        startSec: Math.max(0, Number(clip.start_sec)),
-        durationSec: Math.max(1, Number(clip.end_sec) - Math.max(0, Number(clip.start_sec))),
-        videoWidth: latestJob.video_width,
-        videoHeight: latestJob.video_height,
-        onChild: registerChild,
-      });
+      const manualX = clip.framing_x == null ? null : Number(clip.framing_x);
+      const cp = Number.isFinite(manualX) ? { keyframes: [{ t: 0, x: manualX }], medianX: manualX } : await analyzeDynamicCrop({
+          sourcePath: latestJob.source_path,
+          startSec: Math.max(0, Number(clip.start_sec)),
+          durationSec: Math.max(1, Number(clip.end_sec) - Math.max(0, Number(clip.start_sec))),
+          videoWidth: latestJob.video_width,
+          videoHeight: latestJob.video_height,
+          onChild: registerChild,
+        });
       cropPlans.set(clip.id, cp);
       framingDone++;
       const elapsedSec = Math.max(0.2, (Date.now() - frameStartAt) / 1000);
-      const etaTxt = framingDone < pendingClips.length ? ` · ETA ${formatEta(((pendingClips.length - framingDone) / framingDone) * elapsedSec)}` : '';
+      const etaTxt = framingDone < frameTargets.length ? ` · ETA ${formatEta(((frameTargets.length - framingDone) / framingDone) * elapsedSec)}` : '';
       updateStage(db, jobId, 'render', {
-        progress: 5 + Math.round((framingDone / pendingClips.length) * 25),
-        note: `Analyzed framing ${framingDone}/${pendingClips.length} clips (${(framingDone / elapsedSec).toFixed(1)} clips/s${etaTxt})…`,
+        progress: 5 + Math.round((framingDone / frameTargets.length) * 25),
+        note: `Analyzed framing ${framingDone}/${frameTargets.length} clips (${(framingDone / elapsedSec).toFixed(1)} clips/s${etaTxt})…`,
       });
     });
   }

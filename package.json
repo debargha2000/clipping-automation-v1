@@ -1,6 +1,6 @@
 {
   "name": "clipping-automation-v1",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "description": "Local clip automation: ingest VODs, transcribe, score, render vertical Shorts, and publish them to social accounts.",
   "license": "MIT",
   "private": true,

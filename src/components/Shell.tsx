@@ -1,5 +1,5 @@
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { Activity, Scissors, Sparkles, Settings2, Plus } from 'lucide-react';
+import { Activity, ListChecks, Scissors, Share2, Sparkles, Settings2, Plus } from 'lucide-react';
 import { ReactNode, useEffect, useState } from 'react';
 import { seedHermesRequest } from '../lib/api';
 import { StatusChip } from './ui/Primitives';
@@ -20,6 +20,8 @@ export default function Shell({ children }: { children: ReactNode }) {
 
   const nav = [
     { to: '/', label: 'Jobs', icon: Scissors },
+    { to: '/social', label: 'Social', icon: Share2 },
+    { to: '/publish', label: 'Publish Queue', icon: ListChecks },
     { to: '/hermes', label: 'Hermes Agent', icon: Sparkles },
     { to: '/setup', label: 'System', icon: Settings2 },
   ];

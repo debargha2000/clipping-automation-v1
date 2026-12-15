@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  AlertTriangle,
   Download,
   FileText,
   Film,
@@ -18,6 +19,7 @@ export function ClipCard({
   jobId,
   clip,
   selected = false,
+  canAdjustCrop = false,
   maxDurationSec,
   rerendering,
   onUpdate,
@@ -28,6 +30,7 @@ export function ClipCard({
   jobId: string;
   clip: Clip;
   selected?: boolean;
+  canAdjustCrop?: boolean;
   maxDurationSec: number;
   rerendering: boolean;
   onUpdate: (p: Partial<Clip>) => void;
@@ -35,27 +38,32 @@ export function ClipCard({
   onRerender: (draft: { hook: string; caption: string; start_sec?: number; end_sec?: number }) => void;
   onFeedback: () => void;
 }) {
-  const [prevKey, setPrevKey] = useState(`${clip.hook}|${clip.caption}|${clip.start_sec}|${clip.end_sec}`);
+  const [prevKey, setPrevKey] = useState(`${clip.hook}|${clip.caption}|${clip.start_sec}|${clip.end_sec}|${clip.framing_x ?? 'auto'}`);
   const [hook, setHook] = useState(clip.hook);
   const [caption, setCaption] = useState(clip.caption);
   const [startSec, setStartSec] = useState(clip.start_sec);
   const [endSec, setEndSec] = useState(clip.end_sec);
+  const [framingX, setFramingX] = useState<number | null>(clip.framing_x ?? null);
   const [previewSource, setPreviewSource] = useState(false);
 
-  const curKey = `${clip.hook}|${clip.caption}|${clip.start_sec}|${clip.end_sec}`;
+  const curKey = `${clip.hook}|${clip.caption}|${clip.start_sec}|${clip.end_sec}|${clip.framing_x ?? 'auto'}`;
   if (curKey !== prevKey) {
     setPrevKey(curKey);
     setHook(clip.hook);
     setCaption(clip.caption);
     setStartSec(clip.start_sec);
     setEndSec(clip.end_sec);
+    setFramingX(clip.framing_x ?? null);
   }
 
   const trimDirty = areTrimBoundsDirty(clip, startSec, endSec);
-  const dirty = hook !== clip.hook || caption !== clip.caption || trimDirty;
+  const framingDirty = framingX !== (clip.framing_x ?? null);
+  const dirty = hook !== clip.hook || caption !== clip.caption || trimDirty || framingDirty;
+  const changedFields = [trimDirty ? 'trim' : null, framingDirty ? 'crop' : null, hook !== clip.hook || caption !== clip.caption ? 'text' : null].filter(Boolean);
   const safeMaxDur = maxDurationSec > 0 ? maxDurationSec : Math.max(clip.end_sec, 60);
   const triggerRender = () => onRerender({ hook, caption, start_sec: startSec, end_sec: endSec });
   const canRenderNow = clip.render_status === 'not_rendered' || clip.render_status === 'failed';
+  const qualityWarnings = (clip.render_check?.qualityWarnings || []).filter(Boolean);
 
   return (
     <div className={`card overflow-hidden flex flex-col ${selected ? 'ring-2 ring-[var(--color-accent)]' : ''}`}>
@@ -94,6 +102,17 @@ export function ClipCard({
           )}
         </div>
 
+        {qualityWarnings.length > 0 && (
+          <div role="status" aria-label="Quality warnings" className="rounded-lg border border-[var(--color-warn)]/40 bg-[var(--color-warn)]/5 p-2.5 text-xs">
+            <div className="flex items-center gap-1.5 font-semibold text-[var(--color-warn)]">
+              <AlertTriangle size={13} /> Quality warning · inspect before export
+            </div>
+            <ul className="mt-1 list-disc space-y-1 pl-5 text-[var(--color-ink-dim)]">
+              {qualityWarnings.map((warning, index) => <li key={`${clip.id}-warning-${index}`}>{warning}</li>)}
+            </ul>
+          </div>
+        )}
+
         <ClipTrimControls
           startSec={startSec}
           endSec={endSec}
@@ -101,6 +120,32 @@ export function ClipCard({
           onStartChange={setStartSec}
           onEndChange={setEndSec}
         />
+
+        {canAdjustCrop && (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between mono text-[10px] uppercase tracking-widest text-[var(--color-ink-mute)]">
+              <label htmlFor={`crop-focus-${clip.id}`}>Horizontal crop focus</label>
+              <span>{framingX == null ? 'Auto' : `${Math.round(framingX * 100)}%`}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] text-[var(--color-ink-mute)]">Left</span>
+              <input
+                id={`crop-focus-${clip.id}`}
+                aria-label="Horizontal crop focus"
+                type="range"
+                min="0"
+                max="100"
+                step="1"
+                value={Math.round((framingX ?? 0.5) * 100)}
+                onChange={event => setFramingX(Number(event.target.value) / 100)}
+                className="w-full accent-[var(--color-accent)]"
+              />
+              <span className="text-[10px] text-[var(--color-ink-mute)]">Right</span>
+              <button type="button" className="btn btn-ghost text-[10px] py-1 px-2" onClick={() => setFramingX(null)}>Auto</button>
+            </div>
+            <p className="text-[10px] text-[var(--color-ink-mute)]">Manual focus overrides speaker tracking for this clip; save and render to preview.</p>
+          </div>
+        )}
 
         <div>
           <div className="mono text-[10px] uppercase tracking-widest text-[var(--color-ink-mute)] mb-1">hook</div>
@@ -121,9 +166,14 @@ export function ClipCard({
           {dirty ? (
             <button
               className="btn btn-primary text-xs py-1.5 px-2.5 ml-auto"
-              onClick={() => onUpdate({ hook, caption, ...(trimDirty ? { start_sec: startSec, end_sec: endSec } : {}) })}
+              onClick={() => onUpdate({
+                hook,
+                caption,
+                ...(trimDirty ? { start_sec: startSec, end_sec: endSec } : {}),
+                ...(framingDirty ? { framing_x: framingX } : {}),
+              })}
             >
-              <Save size={13} /> Save {trimDirty ? 'trim & text' : 'text'}
+              <Save size={13} /> Save {changedFields.join(' & ')}
             </button>
           ) : (
             <button className="btn btn-ghost text-xs py-1.5 px-2.5 ml-auto" onClick={onFeedback}>

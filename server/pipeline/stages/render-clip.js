@@ -7,6 +7,15 @@ import { prepareClipSubtitles, renderSingleClip } from '../media.js';
 import { buildRenderCheckReport } from '../rendered-output-check.js';
 import { serializeRenderTask } from '../queue.js';
 
+export function resolveClipFraming(job, clip, cropPlan) {
+  const value = clip?.framing_x == null ? null : Number(clip.framing_x);
+  if (value == null || !Number.isFinite(value)) {
+    return { reframeMode: job.reframe_mode || 'blur_fit', cropPlan };
+  }
+  const x = Math.max(0, Math.min(1, value));
+  return { reframeMode: 'dynamic_crop', cropPlan: { keyframes: [{ t: 0, x }], medianX: x } };
+}
+
 /**
  * Shared pipeline helper that ensures subtitles exist, encodes to a temp file,
  * promotes atomically/safely into final clip storage, and cleans superseded artifacts.
@@ -38,6 +47,7 @@ export async function renderAndPromoteClip({
   const outPath = path.join(clipsDir, `${clip.id}.mp4`);
   const tmpPath = path.join(clipsDir, `${clip.id}.${Date.now()}.tmp.mp4`);
   const prevPath = clip.render_path;
+  const framing = resolveClipFraming(job, clip, cropPlan);
 
   try {
     const rendered = await renderSingleClip({
@@ -47,8 +57,8 @@ export async function renderAndPromoteClip({
       subtitlePath: clip.subtitle_path,
       videoWidth: job.video_width,
       videoHeight: job.video_height,
-      reframeMode: job.reframe_mode || 'blur_fit',
-      cropPlan,
+      reframeMode: framing.reframeMode,
+      cropPlan: framing.cropPlan,
       sourceMeta,
       acquireEncodeSlot: serializeRenderTask,
       onChild,

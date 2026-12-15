@@ -6,6 +6,7 @@ import { killProcessTree, removeFileSafeSync } from '../../infra/process.js';
 import { ensureDataDirs } from '../../paths.js';
 import { prepareClipSubtitles } from '../media.js';
 import { setPipelineExecutor } from '../queue.js';
+import { persistUnexpectedPipelineFailure } from '../runner-errors.js';
 import { executeIngestStage } from './ingest.js';
 import { executeRenderStage } from './render.js';
 import { executeScoreStage } from './score.js';
@@ -160,8 +161,8 @@ export async function runJobPipeline(db, jobId, { fromStage = null, resume = fal
       if (clips.length === 0) return `No strong peaks met score >= ${latestJob.min_score ?? 55}. Lower min score or generate a fixed batch.`;
       return `Packaged ${clips.length} peak reels (${ready} rendered MP4s${onDemand ? `, ${onDemand} ready on-demand` : ''})${autoPrunedNote}.`;
     });
-  } catch {
-    // Stage & job failure status persisted inside runStage.
+  } catch (err) {
+    persistUnexpectedPipelineFailure(db, jobId, err, act);
   }
 }
 

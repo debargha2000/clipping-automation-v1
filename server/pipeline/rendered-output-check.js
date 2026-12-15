@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { getConfig } from '../config.js';
 import { computeFileSha256 } from '../infra/fs-cache.js';
 import { probeMedia } from './probe.js';
 import {
@@ -141,6 +142,7 @@ export async function verifyRenderedOutput(outputPath, {
   checkSync = true,
   checkMediaQuality = true,
   onChild = null,
+  silenceStrict = getConfig().media.renderQaSilenceStrict,
 } = {}) {
   if (!outputPath || !fs.existsSync(outputPath)) throw new Error('Rendered output verification failed: output file missing');
   const stat = fs.statSync(outputPath);
@@ -159,7 +161,7 @@ export async function verifyRenderedOutput(outputPath, {
   const runQa = checkMediaQuality && Number(meta.durationSec || 0) > 0;
   const [syncResult, quality] = await Promise.all([
     runSync ? verifyRenderedOutputSync(outputPath, meta.durationSec) : null,
-    runQa ? measureRenderedMediaQuality(outputPath, meta.durationSec, { onChild }) : null,
+    runQa ? measureRenderedMediaQuality(outputPath, meta.durationSec, { onChild, silenceStrict }) : null,
   ]);
   if (syncResult) checks.push(syncResult);
   if (quality) checks.push(quality);

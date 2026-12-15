@@ -32,3 +32,5 @@ export {
   updateJob,
   updateStage,
 } from './db/repositories.js';
+export * from './db/repos/social.js';
+export * from './db/repos/publish.js';

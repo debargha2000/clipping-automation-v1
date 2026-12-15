@@ -41,7 +41,7 @@ export function validateScoringCase(caseData) {
   };
 }
 
-export function evaluateScoringCase(caseData, memory, { signalWeights = null } = {}) {
+export function evaluateScoringCase(caseData, memory, { signalWeights = null, hotspotBounds = null } = {}) {
   const validated = validateScoringCase(caseData);
   const profile = buildMultimodalProfile({
     durationSec: validated.durationSec,
@@ -51,6 +51,7 @@ export function evaluateScoringCase(caseData, memory, { signalWeights = null } =
     heatmap: validated.heatmap,
     preset: validated.preset,
     signalWeights,
+    hotspotBounds,
   });
   const audioPeaks = validated.audioPeaks || selectSpacedAudioPeaks(
     validated.audioTimeline.map(a => ({ t: a.t, db: a.rms_db })),

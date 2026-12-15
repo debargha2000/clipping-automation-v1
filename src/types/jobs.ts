@@ -90,6 +90,7 @@ export type Clip = {
   duration_sec: number;
   start_sec: number;
   end_sec: number;
+  framing_x?: number | null;
   start_label: string;
   end_label: string;
   thumbnail_concept: string;

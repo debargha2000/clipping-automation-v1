@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, Captions, CheckCircle2, Cpu, Database, HardDrive, Loader2, Sparkles } from 'lucide-react';
+import { AlertTriangle, Captions, CheckCircle2, Cpu, Database, HardDrive, Loader2, Share2, Sparkles } from 'lucide-react';
 import { LoadingCard, StatCard, StatusChip } from '../components/ui/Primitives';
 import { ErrorBanner } from '../components/ui/StatusBanner';
 import { usePolling } from '../hooks/usePolling';
-import { errMsg, fetchAllStorage, fetchBackups, fetchHealth, formatBytes, createBackupRequest, type BackupSnapshotInfo, type HealthInfo, type StorageOverview } from '../lib/api';
+import { errMsg, fetchAllStorage, fetchBackups, fetchHealth, fetchSocialHealth, formatBytes, createBackupRequest, type BackupSnapshotInfo, type HealthInfo, type SocialHealth, type StorageOverview } from '../lib/api';
 
 export default function Setup() {
   const [health, setHealth] = useState<HealthInfo | null>(null);
   const [storage, setStorage] = useState<StorageOverview | null>(null);
   const [backups, setBackups] = useState<BackupSnapshotInfo[]>([]);
+  const [socialHealth, setSocialHealth] = useState<SocialHealth | null>(null);
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -25,6 +26,7 @@ export default function Setup() {
   useEffect(() => {
     fetchHealth().then(setHealth).catch(e => setErr(errMsg(e)));
     fetchAllStorage().then(setStorage).catch(() => {});
+    fetchSocialHealth().then(setSocialHealth).catch(() => {});
     loadBackups();
   }, [loadBackups]);
 
@@ -56,6 +58,12 @@ export default function Setup() {
           title: `Adaptive CPU + GPU + RAM (${health.resources.mode})`,
           ok: true,
           detail: `${health.resources.cpuCount} threads · ${(health.resources.freeRamMb / 1024).toFixed(1)}/${(health.resources.totalRamMb / 1024).toFixed(1)} GiB free RAM · ${health.resources.gpuName ? `${health.resources.gpuName} (${health.resources.vramFreeMb}/${health.resources.vramTotalMb} MiB VRAM)` : 'CPU encoder'} · pools: ${health.resources.renderWorkers}x render, ${health.resources.framingWorkers}x framing, ${health.resources.whisperWorkers}x whisper, ${health.resources.jobConcurrency}x jobs`,
+        }] : []),
+        ...(socialHealth ? [{
+          icon: Share2,
+          title: 'Multi-account Social Publisher',
+          ok: socialHealth.enabled && (socialHealth.platforms.youtube || socialHealth.platforms.instagram || socialHealth.platforms.facebook || socialHealth.platforms.tiktok),
+          detail: `Scheduler: ${socialHealth.enabled ? 'active' : 'off (set CLIPSMITH_SOCIAL_ENABLED=1)'} · S3/R2 staging: ${socialHealth.platforms.s3Configured ? 'configured' : 'unset'} · Privacy lock: ${socialHealth.privacyLock ? 'ON' : 'OFF'} · Ready OAuth: ${(['youtube', 'instagram', 'facebook', 'tiktok'] as const).filter(k => socialHealth.platforms[k]).join(', ') || 'none (configure .env)'}`,
         }] : []),
       ]
     : [];
@@ -180,7 +188,7 @@ export default function Setup() {
           <li><strong className="text-[var(--color-ink)]">Transcription cost:</strong> $0 — uses local <span className="mono">faster-whisper</span> (<span className="mono">base</span> model) inside <span className="mono">.venv</span>.</li>
           <li><strong className="text-[var(--color-ink)]">Hermes CLI:</strong> uses your existing <span className="mono">hermes</span> CLI auth &amp; configured model/provider (<span className="mono">hermes status</span>). If offline or rate-limited, ClipSmith falls back to local transcript+audio scoring and logs the fallback explicitly.</li>
           <li><strong className="text-[var(--color-ink)]">Live streams:</strong> active live streams must finish before processing; ClipSmith checks <span className="mono">is_live</span> via <span className="mono">yt-dlp</span> and rejects active live URLs with an actionable error.</li>
-          <li><strong className="text-[var(--color-ink)]">YouTube publishing:</strong> automated YouTube upload is intentionally not included (requires separate OAuth 2.0 channel credentials); download individual MP4s or batch ZIPs instead.</li>
+          <li><strong className="text-[var(--color-ink)]">Social publishing &amp; OAuth:</strong> configure provider client IDs/secrets in <span className="mono">.env</span> and connect accounts on <Link to="/social" className="text-[var(--color-accent)] underline">/social</Link> (Instagram Reels also requires public HTTPS S3/R2 staging; <span className="mono">CLIPSMITH_SOCIAL_PRIVACY_LOCK=1</span> keeps uploads private until relaxed).</li>
         </ul>
       </section>
     </div>

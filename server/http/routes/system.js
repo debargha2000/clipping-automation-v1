@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { getConfig } from '../../config.js';
 import { seedHermesMemoryOn, withTransaction } from '../../db/connection.js';
-import { getHealthCounts, getHermesOverview, listFeedbackEntries } from '../../db/repositories.js';
+import { getHealthCounts, getHermesOverview, listFeedbackEntries, updateClipRenderState } from '../../db/repositories.js';
 import { probeHermesCli } from '../../hermes/cli.js';
 import { recordClipFeedbackAndLearn } from '../../hermes/memory.js';
 import { createDataBackup, validateBackupDir } from '../../infra/backup.js';
@@ -11,11 +11,19 @@ import { assertWithinDataQuota } from '../../infra/storage-guard.js';
 import { isPathInside, removeFileSafeSync } from '../../infra/process.js';
 import { resolveBinaries } from '../../paths.js';
 import { probeWhisperRuntime } from '../../pipeline/media.js';
+import { parseClipArtifactFilename } from '../../pipeline/reconcile-fs.js';
+import { verifyStoredChecksum } from '../../pipeline/rendered-output-check.js';
 import { getSystemResourcesOverview } from '../../pipeline/resources.js';
 import { ALLOWED_UPLOAD_EXTS } from '../constants.js';
 import { BadRequestError, ForbiddenError, PayloadTooLargeError } from '../errors.js';
 import { readJsonBody, safeSlug, sendJson, serveVideoFile } from '../io.js';
 import { requireClip, requireJobBundle } from '../validators.js';
+
+// Positive /media integrity verdicts, keyed `${filePath}|${mtimeMs}|${size}`, so HTTP range
+// requests do not re-hash the file on every request. Only positive verdicts are cached;
+// failed verdicts re-check every time (the file may have been re-rendered).
+const MEDIA_INTEGRITY_OK = new Map();
+const MEDIA_INTEGRITY_CACHE_LIMIT = 512;
 
 function parseMetric(value, field, { min, max, integer = false }) {
   if (value == null || value === '') return null;
@@ -202,6 +210,29 @@ export async function handleSystemRoutes({ req, res, reqUrl, pathname, db, dirs 
   if (pathname.startsWith('/media/') && (req.method === 'GET' || req.method === 'HEAD')) {
     const target = path.resolve(dirs.dataDir, pathname.slice('/media/'.length));
     if (!isPathInside(target, dirs.jobsDir)) throw new ForbiddenError('Forbidden media path');
+    const parsed = parseClipArtifactFilename(path.basename(target));
+    if (parsed && parsed.ext === 'mp4' && !parsed.isTemp && pathname.startsWith('/media/jobs/')) {
+      const jobId = pathname.slice('/media/jobs/'.length).split('/')[0];
+      const clipRow = db.prepare('SELECT id, render_status, render_path, render_checksum FROM clips WHERE job_id = ?').all(jobId)
+        .find(row => path.basename(String(row.render_path || '')) === path.basename(target));
+      if (clipRow && clipRow.render_status === 'rendered') {
+        let stat = null;
+        try { stat = fs.statSync(target); } catch {}
+        const cacheKey = stat ? `${target}|${stat.mtimeMs}|${stat.size}` : null;
+        if (!cacheKey || !MEDIA_INTEGRITY_OK.get(cacheKey)) {
+          const integrity = await verifyStoredChecksum(clipRow);
+          if (!integrity.ok) {
+            updateClipRenderState(db, clipRow.id, { render_status: 'not_rendered', render_path: null, render_url: null, error_message: null });
+            sendJson(res, 409, { error: 'Rendered output failed integrity check; re-render required.' });
+            return true;
+          }
+          if (cacheKey) {
+            if (MEDIA_INTEGRITY_OK.size > MEDIA_INTEGRITY_CACHE_LIMIT) MEDIA_INTEGRITY_OK.clear();
+            MEDIA_INTEGRITY_OK.set(cacheKey, true);
+          }
+        }
+      }
+    }
     serveVideoFile(req, res, target);
     return true;
   }

@@ -39,9 +39,14 @@ export async function handleClipRoutes({ req, res, reqUrl, pathname, db, coordin
     if (body.rejection_reason !== undefined && body.rejection_reason !== null && typeof body.rejection_reason !== 'string') {
       throw new BadRequestError('rejection_reason must be a string or null');
     }
+    if (body.framing_x !== undefined && body.framing_x !== null &&
+        (typeof body.framing_x !== 'number' || !Number.isFinite(body.framing_x) || body.framing_x < 0 || body.framing_x > 1)) {
+      throw new BadRequestError('framing_x must be a number from 0 to 1, or null for automatic framing.');
+    }
 
     const boundsProvided = body.start_sec !== undefined || body.end_sec !== undefined;
-    const renderAffectingInputProvided = boundsProvided || body.hook !== undefined;
+    const framingProvided = Object.hasOwn(body, 'framing_x');
+    const renderAffectingInputProvided = boundsProvided || body.hook !== undefined || framingProvided;
     let nextStart = existing.start_sec;
     let nextEnd = existing.end_sec;
     let nextDuration = existing.duration_sec;
@@ -83,8 +88,10 @@ export async function handleClipRoutes({ req, res, reqUrl, pathname, db, coordin
     const nextStatus = body.status !== undefined ? body.status : existing.status;
     const nextReason = body.rejection_reason !== undefined ? body.rejection_reason : existing.rejection_reason;
     const nextThumb = body.thumbnail_concept !== undefined ? body.thumbnail_concept : existing.thumbnail_concept;
+    const nextFramingX = framingProvided ? body.framing_x : existing.framing_x ?? null;
     const hookChanged = body.hook !== undefined && nextHook !== existing.hook;
-    const renderInputChanged = boundsChanged || hookChanged;
+    const framingChanged = framingProvided && nextFramingX !== (existing.framing_x ?? null);
+    const renderInputChanged = boundsChanged || hookChanged || framingChanged;
     const invalidateRender = renderInputChanged && existing.render_status === 'rendered' ? 1 : 0;
 
     let learningUpdates = 0;
@@ -92,7 +99,7 @@ export async function handleClipRoutes({ req, res, reqUrl, pathname, db, coordin
       db.prepare(`
         UPDATE clips
         SET hook = ?, caption = ?, status = ?, rejection_reason = ?, thumbnail_concept = ?,
-            start_sec = ?, end_sec = ?, duration_sec = ?, start_label = ?, end_label = ?, excerpt = ?,
+            start_sec = ?, end_sec = ?, duration_sec = ?, start_label = ?, end_label = ?, excerpt = ?, framing_x = ?,
             render_status = CASE WHEN ? THEN 'not_rendered' ELSE render_status END,
             render_path = CASE WHEN ? THEN NULL ELSE render_path END,
             render_url = CASE WHEN ? THEN NULL ELSE render_url END,
@@ -101,7 +108,7 @@ export async function handleClipRoutes({ req, res, reqUrl, pathname, db, coordin
         WHERE id = ?
       `).run(
         nextHook, nextCaption, nextStatus, nextReason, nextThumb,
-        nextStart, nextEnd, nextDuration, nextStartLabel, nextEndLabel, nextExcerpt,
+        nextStart, nextEnd, nextDuration, nextStartLabel, nextEndLabel, nextExcerpt, nextFramingX,
         invalidateRender, invalidateRender, invalidateRender, invalidateRender, invalidateRender, existing.id
       );
 

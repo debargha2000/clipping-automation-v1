@@ -9,6 +9,7 @@ import { createFfmpegProgressParser, formatEta } from '../progress.js';
 import { computeResourcePlan } from '../resources.js';
 import { buildMultimodalProfile, detectVisualActivity, sampleVisualActivityWindows } from '../signals.js';
 import { copyCachedJobArtifacts, loadSavedSignals, peaksFromAudioTimeline, persistSignalsJson } from './signal-cache.js';
+import { commitTranscriptPayload } from '../transcript-commit.js';
 import { runParallelWhisper } from './whisper-pool.js';
 
 export async function executeTranscribeStage({
@@ -124,11 +125,7 @@ export async function executeTranscribeStage({
     }
 
     payloadLanguage = payload.language || 'auto';
-    segments = Array.isArray(payload.segments) ? payload.segments : [];
-    replaceTranscript(db, jobId, segments);
-    if (segments.length === 0) {
-      throw new Error('No speech detected in this video (0 transcript segments). ClipSmith needs spoken dialogue to select clips and sync captions — check the source has clear speech, or try a different section/file.');
-    }
+    segments = commitTranscriptPayload(db, jobId, payload);
 
     updateStage(db, jobId, 'transcribe', { progress: 93, note: 'Finalizing audio peaks & visual scene timeline…' });
 

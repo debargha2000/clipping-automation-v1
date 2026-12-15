@@ -23,3 +23,5 @@ export {
   listHermesMemory,
   recordHermesRun,
 } from './repos/hermes.js';
+export * from './repos/social.js';
+export * from './repos/publish.js';

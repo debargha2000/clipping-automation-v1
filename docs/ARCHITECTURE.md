@@ -8,35 +8,37 @@ ClipSmith follows a layered, single-responsibility modular architecture built fo
 
 | Module / Directory | Responsibility |
 |---|---|
-| `server/index.js` | Process bootstrap & graceful `SIGINT`/`SIGTERM` shutdown (`server.close`, `abortAllRenders`, `abortActiveQueue`, `closeDb`). |
-| `server/config.js` | Centralized runtime env parsing, clamping, and typed configuration (`getConfig`). |
+| `server/index.js` | Process bootstrap, social scheduler/S3 TTL/metrics sync timers, & graceful `SIGINT`/`SIGTERM` shutdown (`server.close`, `abortAllRenders`, `abortActiveQueue`, `drainSocialQueueForShutdown`, `closeDb`). |
+| `server/config.js` | Centralized runtime env parsing, clamping, and typed configuration (`getConfig`, including `social` sub-config from `server/social/config.js`). |
 | `server/paths.js` | Data directories (`CLIPSMITH_DATA_DIR`), `.env` file loading, and cached local binary resolution (`resolveBinaries`). |
 | `server/app.js` | Node `http.Server` entrypoint, URL decoding guard, CORS/security middleware, route dispatch, and typed `HttpError` serialization. |
 | `server/subtitles.js` | Synchronized `.ass` (karaoke/bold/clean) & `.srt` caption generation + FFmpeg filter-path escaping. |
-| `server/infra/` | Pure OS/filesystem infrastructure (`process.js`, `fs-ops.js`, `fs-cache.js`). |
-| `server/db.js` *(barrel)* | Backwards-compatible SQLite facade over `server/db/{connection,schema,constants,serializers,repositories}.js` and `repos/{jobs,clips,hermes}.js`. |
+| `server/infra/` | Pure OS/filesystem, backup, benchmark, and quota-pruning infrastructure (`process.js`, `fs-ops.js`, `fs-cache.js`, `backup.js`, `storage-guard.js`, `scoring-benchmark.js`). |
+| `server/db.js` *(barrel)* | Backwards-compatible SQLite facade over `server/db/{connection,schema,social-schema,constants,serializers,repositories}.js` and `repos/{jobs,clips,hermes,social,publish}.js`. |
 | `server/hermes.js` *(barrel)* | Facade over `server/hermes/{capabilities,memory,transcript,word-snap,heuristics,probe,preflight,calibration,json-extract,prompt,chapters,select,cli}.js`. |
-| `server/pipeline.js` *(barrel)* | Facade over `server/pipeline/{queue,resources,framing,media,probe,progress,reconcile,reconcile-fs,seek-guard,signals.js,stages.js}` (`signals/*` & `stages/*`, including `stages/{score,render-clip}.js`). |
-| `scripts/` | Python workers for multi-threaded Faster-Whisper (`transcribe.py`) and PyAV/NumPy dynamic subject framing (`analyze_framing.py`); backup/restore CLIs (`backup-data.mjs`, `restore-data.mjs`) over `server/infra/backup.js`; empirical benchmark harness (`benchmark.mjs`) over `server/infra/benchmark-metrics.js`. |
-| `server/http/` | HTTP constants, typed errors (`errors.js`), input validators (`validators.js`), origin/token security (`security.js`), streaming/static I/O (`io.js`), interactive render coordinator, and domain routers (`routes/{jobs*,clips,storage,system}.js`). |
+| `server/pipeline.js` *(barrel)* | Facade over `server/pipeline/{queue,resources,framing,media,probe,progress,reconcile,reconcile-fs,render-qa-metrics,rendered-output-check,runner-errors,seek-guard,transcript-commit,signals.js,stages.js}` (`signals/*` & `stages/*`, including `stages/{score,render-clip}.js`). |
+| `server/social/` | Multi-account publishing vault (`vault.js`), PKCE OAuth (`oauth.js`, `oauth-providers.js`), SigV4 S3/R2 staging & TTL sweep (`upload.js`), templates (`templates.js`), rolling-quota planner (`scheduler.js`, `scheduler-quota.js`, `quota-retry.js`), queue & cancellation (`queue.js`, `cancel.js`, `publish-outcome.js`), metrics feedback (`feedback.js`), and connectors (`connectors/{index,youtube,meta-instagram,meta-facebook,tiktok}.js`). |
+| `scripts/` | Python workers for multi-threaded Faster-Whisper (`transcribe.py`) and PyAV/NumPy dynamic subject framing (`analyze_framing.py`); backup/restore CLIs (`backup-data.mjs`, `restore-data.mjs`); empirical benchmark (`benchmark.mjs`), tuning (`tune-weights.mjs`), and watch-folder automation (`watch-folder.mjs`). |
+| `server/http/` | HTTP constants, typed errors (`errors.js`), input validators (`validators.js`, `clip-validators.js`), origin/token security (`security.js`), streaming/static I/O (`io.js`), interactive render coordinator, and domain routers (`routes/{jobs*,clips,storage,system,social,social-publish}.js`). |
 
 ### Frontend (`src/`)
 
 | Directory | Responsibility |
 |---|---|
-| `src/types/` | Split domain TypeScript modules (`hermes.ts`, `jobs.ts`, `storage.ts`, `system.ts`) re-exported from `src/types/domain.ts`. |
-| `src/lib/` | Low-level HTTP/upload (`http.ts`), domain API modules (`jobsApi.ts`, `storageApi.ts`, `systemApi.ts`), pure selectors (`clipStats.ts`), formatting utilities (`format.ts`), and `api.ts` barrel. |
+| `src/types/` | Split domain TypeScript modules (`hermes.ts`, `jobs.ts`, `social.ts`, `storage.ts`, `system.ts`) re-exported from `src/types/domain.ts`. |
+| `src/lib/` | Low-level HTTP/upload (`http.ts`), domain API modules (`jobsApi.ts`, `socialApi.ts`, `storageApi.ts`, `systemApi.ts`), pure selectors (`clipStats.ts`), formatting utilities (`format.ts`), and `api.ts` barrel. |
 | `src/hooks/` | State/polling hooks (`usePolling.ts`, `useJobDetail.ts`). |
 | `src/components/ui/` | Reusable display primitives (`Field`, `Primitives`, `ScoreRing`, `StatusBanner`). |
-| `src/components/jobs/` | Job-specific components decomposed by sub-feature (`new/*` form steps, `card/*` clip panes & trim controls, `JobListRow`, `JobDetailHeader`, `JobStoragePanel`, timelines, filters, modals). |
-| `src/pages/` | Thin route views (`Dashboard`, `NewJob`, `JobDetail`, `Hermes`, `Setup`) composing hooks + components. |
+| `src/components/jobs/` | Job-specific components decomposed by sub-feature (`new/*` form steps, `card/*` clip panes & trim controls, `ClipCard` crop focus/QA warnings, `JobListRow`, `JobDetailHeader`, `JobStoragePanel`, `PublishMatrixPanel`, timelines, filters, modals). |
+| `src/components/social/` | Multi-account setup checklist (`SocialSetupGuide`), per-account template editor (`AccountTemplateModal`), and delivery/metrics audit inspector (`PublishAttemptModal`). |
+| `src/pages/` | Thin route views (`Dashboard`, `NewJob`, `JobDetail`, `Hermes`, `Setup`, `SocialAccounts`, `PublishQueue`) composing hooks + components. |
 
 ### Tests (`tests/`)
 
 | Directory | Scope |
 |---|---|
 | `tests/helpers/` | Isolated app + DB + temp dir lifecycle fixtures (`test-env.js`, `media-fixture.js`). |
-| `tests/unit/` | Fast domain unit suites (`config-errors`, `db`, `subtitles-media`, `hermes`, `signals`, `http-api`). |
+| `tests/unit/` | Fast domain unit suites (`config-errors`, `db`, `subtitles-media`, `hermes`, `signals`, `http-api`, `rendered-output-check`, `download-progress`, `manual-framing`, `media-preview-integrity`, `pipeline-recovery`, `watch-folder-stream`, `weight-tuning`, and `social-{api-recovery,connectors,scheduler,templates-feedback,vault-oauth}`). |
 | `tests/ui.test.js` | Headless Chrome DOM smoke test across built SPA routes. |
 | `tests/e2e.test.js` | Windows Speech + FFmpeg + faster-whisper + Hermes + ZIP end-to-end pipeline verification. |
 

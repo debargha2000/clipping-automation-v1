@@ -109,7 +109,7 @@ test('Headless browser DOM smoke test across all SPA routes and interactive time
       stream_url: 'https://example.com/vod.mp4',
       title: 'UI Smoke VOD',
       preset: 'gaming',
-      reframe_mode: 'split_screen',
+      reframe_mode: 'dynamic_crop',
       discovery_mode: 'all_best',
       render_policy: 'top_n',
       render_top_n: 1,
@@ -118,7 +118,7 @@ test('Headless browser DOM smoke test across all SPA routes and interactive time
       show_hook_banner: true,
       target_count: 6,
     });
-    updateJob(db, bundle.job.id, { status: 'done', current_stage: 'package', duration_sec: 180 });
+    updateJob(db, bundle.job.id, { status: 'done', current_stage: 'package', duration_sec: 180, video_width: 1920, video_height: 1080 });
     updateStage(db, bundle.job.id, 'score', { status: 'done' });
     replaceTranscript(db, bundle.job.id, [
       {
@@ -136,7 +136,7 @@ test('Headless browser DOM smoke test across all SPA routes and interactive time
       },
       { start_sec: 45, end_sec: 55, text: 'No way everyone saw that reaction!' },
     ]);
-    replaceClips(db, bundle.job.id, [
+    const uiClips = replaceClips(db, bundle.job.id, [
       {
         start_sec: 8, end_sec: 22, duration_sec: 14, start_label: '0:08', end_label: '0:22',
         hook: 'Insane clutch setup', caption: 'Watch this', excerpt: 'Wait for this setup into a wild clutch!',
@@ -150,6 +150,10 @@ test('Headless browser DOM smoke test across all SPA routes and interactive time
         score: 82, base_score: 82, feedback_boost: 0, render_status: 'failed', error_message: 'Transient encode error',
       },
     ]);
+    db.prepare('UPDATE clips SET render_check_json = ? WHERE id = ?').run(
+      JSON.stringify({ qualityWarnings: ['mostly black frames (4.0s of 10.0s)'] }),
+      uiClips[0].id,
+    );
     const jobDir = path.join(tmpRoot, 'jobs', bundle.job.id);
     fs.mkdirSync(jobDir, { recursive: true });
     fs.writeFileSync(path.join(jobDir, 'signals.json'), JSON.stringify({
@@ -248,6 +252,8 @@ test('Headless browser DOM smoke test across all SPA routes and interactive time
     await cdp.send('Page.navigate', { url: `${base}/jobs/${bundle.job.id}` });
     const detailText = await waitForText(cdp, 'Peak & Signal Timeline');
     assert.ok(detailText.includes('Candidate Clips (2)'));
+    assert.ok(detailText.includes('Quality warning') && detailText.includes('mostly black frames'));
+    assert.ok(detailText.includes('HORIZONTAL CROP FOCUS'));
     assert.ok(detailText.includes('Retry failed (1)') && detailText.includes('On-demand (2)'));
     assert.ok(detailText.includes('Retry render') && detailText.includes('Preview raw segment'));
     assert.ok(detailText.includes('Score spread:') && detailText.includes('Timeline coverage:'));
@@ -274,6 +280,16 @@ test('Headless browser DOM smoke test across all SPA routes and interactive time
     assert.ok(setupText.includes('CPU int8') || setupText.includes('CUDA GPU'));
     assert.ok(setupText.includes('Adaptive CPU + GPU + RAM'));
     await waitForText(cdp, 'Storage & Disk Footprint');
+
+    // 6. Social Accounts (/social) & Publish Queue (/publish)
+    await cdp.send('Page.navigate', { url: `${base}/social` });
+    const socialText = await waitForText(cdp, 'Connected Accounts');
+    assert.ok(socialText.includes('YouTube Shorts') && socialText.includes('Privacy safety lock'));
+    assert.ok(socialText.includes('OAuth & .env Setup Checklist'));
+
+    await cdp.send('Page.navigate', { url: `${base}/publish` });
+    const pubText = await waitForText(cdp, 'Publish Queue');
+    assert.ok((pubText.includes('Global pause') || pubText.includes('Resume fleet')) && pubText.includes('Sync stats'));
 
     assert.equal(cdp.exceptions.length, 0, `Unexpected browser JS exceptions: ${cdp.exceptions.join('; ')}`);
   } finally {

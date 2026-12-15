@@ -46,6 +46,7 @@ export function serializeClip(row) {
     duration_sec: Number(row.duration_sec),
     start_sec: Number(row.start_sec),
     end_sec: Number(row.end_sec),
+    framing_x: row.framing_x == null ? null : Number(row.framing_x),
     render_check: parseJson(row.render_check_json, null),
     render_checksum: row.render_checksum || null,
   };

@@ -1,3 +1,5 @@
+import { applySocialSchema } from './social-schema.js';
+
 export function applySchema(db) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS jobs (
@@ -75,6 +77,7 @@ export function applySchema(db) {
       start_label TEXT NOT NULL,
       end_label TEXT NOT NULL,
       thumbnail_concept TEXT NOT NULL DEFAULT '',
+      framing_x REAL,
       status TEXT NOT NULL DEFAULT 'pending',
       rejection_reason TEXT,
       render_status TEXT NOT NULL DEFAULT 'queued',
@@ -160,10 +163,12 @@ export function applySchema(db) {
   }
   ensureCol('clips', 'batch_index', 'INTEGER NOT NULL DEFAULT 1');
   ensureCol('clips', 'excerpt', "TEXT NOT NULL DEFAULT ''");
+  ensureCol('clips', 'framing_x', 'REAL');
   ensureCol('clips', 'render_check_json', 'TEXT');
   ensureCol('clips', 'render_checksum', 'TEXT');
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_jobs_source_key ON jobs(source_key);
     CREATE INDEX IF NOT EXISTS idx_clips_batch ON clips(job_id, batch_index, score DESC);
   `);
+  applySocialSchema(db);
 }

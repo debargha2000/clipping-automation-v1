@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { getJobBundle, replaceTranscript } from '../../server/db.js';
 import { updateJob } from '../../server/db/repositories.js';
 import { parseTranscriptSegmentEdit } from '../../server/http/validators.js';
+import { commitTranscriptPayload } from '../../server/pipeline/transcript-commit.js';
 import { withIsolatedApp } from '../helpers/test-env.js';
 
 test('transcript edit parser preserves timings by index and proportionally redistributes new word counts', () => {
@@ -49,6 +51,17 @@ async function seedJob(base, db) {
   updateJob(db, jobId, { status: 'done', duration_sec: 60 });
   return jobId;
 }
+
+test('An empty transcription retry preserves the last good transcript', async () => {
+  await withIsolatedApp('clipsmith-transcript-retry-', async ({ base, db }) => {
+    const jobId = await seedJob(base, db);
+    replaceTranscript(db, jobId, [{ start_sec: 1, end_sec: 3, text: 'Last good transcript.' }]);
+    assert.throws(() => commitTranscriptPayload(db, jobId, { segments: [] }), /No speech detected/);
+    const saved = getJobBundle(db, jobId, { includeRuns: false }).transcript;
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].text, 'Last good transcript.');
+  });
+});
 
 test('editing a transcript segment updates words, archives overlapping rendered clips, and leaves others rendered', async () => {
   await withIsolatedApp('clipsmith-transcript-edit-', async ({ base, db, tmpRoot }) => {

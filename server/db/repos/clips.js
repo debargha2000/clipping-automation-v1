@@ -8,9 +8,9 @@ import { updateJob } from './jobs.js';
 const UPSERT_CLIP_SQL = `
   INSERT INTO clips (
     id, job_id, batch_index, hook, caption, rationale, excerpt, tags_json, score, base_score, feedback_boost,
-    duration_sec, start_sec, end_sec, start_label, end_label, thumbnail_concept,
+    duration_sec, start_sec, end_sec, start_label, end_label, thumbnail_concept, framing_x,
     status, render_status, render_path, render_url, subtitle_path, error_message, created_at
-  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT(id) DO UPDATE SET
     batch_index = excluded.batch_index,
     hook = excluded.hook, caption = excluded.caption, rationale = excluded.rationale,
@@ -19,7 +19,8 @@ const UPSERT_CLIP_SQL = `
     feedback_boost = excluded.feedback_boost, duration_sec = excluded.duration_sec,
     start_sec = excluded.start_sec, end_sec = excluded.end_sec,
     start_label = excluded.start_label, end_label = excluded.end_label,
-    thumbnail_concept = excluded.thumbnail_concept, status = excluded.status,
+    thumbnail_concept = excluded.thumbnail_concept,
+    framing_x = COALESCE(excluded.framing_x, clips.framing_x), status = excluded.status,
     render_status = excluded.render_status, render_path = excluded.render_path,
     render_url = excluded.render_url, subtitle_path = excluded.subtitle_path,
     render_check_json = CASE WHEN excluded.render_path IS NULL THEN NULL ELSE clips.render_check_json END,
@@ -46,6 +47,7 @@ function bindClipParams(c, { jobId, batchIndex, status, renderStatus, createdAt 
     c.start_label,
     c.end_label,
     c.thumbnail_concept || '',
+    c.framing_x ?? null,
     status,
     renderStatus,
     c.render_path || null,
