@@ -2,6 +2,35 @@
 
 All notable changes to ClipSmith are documented in this file.
 
+## [2.5.0] - 2026-12-10
+
+### Added
+- GPU-aware NVENC encoding: `selectNvencProfile` picks p2/p3/p4 presets from free VRAM, encoder utilization and active render load; capability probing verifies HQ tuning, lookahead and spatial/temporal AQA support on the installed encoder.
+- Hardware probing now detects `scale_cuda` and shortens the cache TTL when a GPU name is present.
+
+### Improved
+- Framing/encoder resolution accepts a resource plan and render purpose (preview vs render), and can output decoded frames on the GPU when the pipeline supports it.
+- `transcribe.py`, Hermes capabilities/preflight/probe/prompt/select, clip-preview and job-action routes, validators, render QA metrics, visual signal scoring, and job-detail UX updated; new unit tests for Hermes, the HTTP API and subtitles.
+
+## [1.5.0] - 2026-12-08
+
+### Added
+- Chaptered scoring (`server/hermes/chapters.js`) with bounded chapter workers (`HERMES_CONCURRENCY`), plus `calibration.js` for heuristic weight tuning.
+- Hermes capability detection (`capabilities.js`) and pipeline preflight classification (`preflight.js`).
+- `scripts/analyze_framing.py` (PyAV/NumPy) for subject-framing analysis.
+- File archival when clips are replaced, so re-scored jobs no longer leave orphan MP4/ASS/SRT files behind.
+
+### Improved
+- Job creation exposes `hermes_model` and `source_quality` (360/480/720/1080); weighted stage progress (ingest 15, transcribe 25, score 25, cut 5, edit 5, render 20, package 5) drives overall progress.
+- New env options: `YTDLP_MAX_HEIGHT`, `CLIPSMITH_ENCODER`, `CLIPSMITH_RESOURCE_MODE`, render/framing/whisper/job concurrency, and `HERMES_MODE=fast`.
+
+## [1.0.0] - 2026-12-05
+
+### Added
+- Initial ClipSmith release: ingest (upload or yt-dlp VOD download with continuity guard and resume), faster-whisper transcription with word timestamps, acoustic/visual signal profiling, Hermes-assisted peak-anchored scoring with heuristic weights, cut/edit with karaoke/bold/clean ASS+SRT, 9:16 dynamic crop rendering with NVENC auto-fallback and A/V plus silence/black/loudness QA, and SHA-256-verified media/package downloads with batch ZIP.
+- React/Express single-server app with SQLite, a job queue, live progress, pause/resume, and a heuristic fallback when the Hermes CLI is absent.
+- `README.md` and `docs/ARCHITECTURE.md`.
+
 ## [3.0.0] - 2026-12-16
 
 ### Added
