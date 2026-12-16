@@ -514,11 +514,22 @@ test('GPU acceleration: adaptive NVENC profiles, CUDA scale/preview args, portra
     assert.deepEqual(decCuda, ['-hwaccel', 'cuda', '-hwaccel_output_format', 'cuda']);
     const pvArgs = await resolveVideoEncoderArgs({ purpose: 'preview', hwOutputCuda: true });
     assert.ok(pvArgs.includes('h264_nvenc') && !pvArgs.includes('-pix_fmt'));
+  } else {
+    assert.deepEqual(await resolveVideoDecodeArgs({ hwaccelOutputCuda: true }), []);
+    const pvArgs = await resolveVideoEncoderArgs({ purpose: 'preview', hwOutputCuda: true });
+    assert.ok(pvArgs.includes('-c:v') && !pvArgs.includes('h264_nvenc'));
   }
 
-  // 3) Whisper CUDA probe imports audio_decode cleanly without AttributeError
+  // 3) Whisper CUDA probe imports audio_decode cleanly when .venv is present, and degrades safely when absent
   const whisperRt = await probeWhisperRuntime({ force: true });
-  assert.equal(whisperRt.available, true, `Expected Python/Whisper runtime probe to succeed, got: ${JSON.stringify(whisperRt)}`);
+  const hasVenv = fs.existsSync(path.join(process.cwd(), '.venv', 'Scripts', 'python.exe'))
+    || fs.existsSync(path.join(process.cwd(), '.venv', 'bin', 'python'));
+  if (hasVenv) {
+    assert.equal(whisperRt.available, true, `Expected Python/Whisper runtime probe to succeed, got: ${JSON.stringify(whisperRt)}`);
+  } else {
+    assert.equal(typeof whisperRt.available, 'boolean');
+    assert.ok(['cuda', 'cpu_int8', 'unavailable'].includes(whisperRt.device));
+  }
 
   // 4) Real portrait clip render (scale_cuda path on GPU hosts) + multi-seek keyframe grid
   const { ffmpeg } = resolveBinaries();
