@@ -30,6 +30,8 @@ export type AccountQuotaSnapshot = {
   containerCap: number | null;
   minSpacingSec: number;
   lastActivityAt: string | null;
+  quotaSource?: string;
+  quotaSourceLabel?: string;
 };
 
 export type SocialAccount = {

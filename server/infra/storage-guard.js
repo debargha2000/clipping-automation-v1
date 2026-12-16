@@ -86,13 +86,17 @@ export function pruneJobArchives(jobsDir, { retentionMs = 0, now = Date.now() } 
   return result;
 }
 
-export function pruneStaleTempFiles(jobsDir, { maxAgeMs = 0, now = Date.now() } = {}) {
+export function pruneStaleTempFiles(jobsDir, { maxAgeMs = 0, now = Date.now(), protectedJobIds = null } = {}) {
   const maxAge = Math.max(0, Number(maxAgeMs) || 0);
   const result = { removedFiles: 0, freedBytes: 0 };
   if (maxAge <= 0 || !jobsDir || !fs.existsSync(jobsDir)) return result;
   const cutoff = now - maxAge;
 
   for (const file of walkFiles(jobsDir)) {
+    if (protectedJobIds && protectedJobIds.size > 0) {
+      const topDir = path.relative(jobsDir, file).split(path.sep)[0];
+      if (topDir && protectedJobIds.has(topDir)) continue;
+    }
     const base = path.basename(file);
     if (!TEMP_FILE_PATTERNS.some(re => re.test(base))) continue;
     let stat;

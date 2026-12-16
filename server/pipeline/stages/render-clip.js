@@ -84,7 +84,12 @@ export async function renderAndPromoteClip({
     }
     const verification = rendered?.verification;
     if (!verification) throw new Error('Rendered output verification report missing from render result.');
-    const renderCheck = buildRenderCheckReport(verification, { checksum, bytes: fs.statSync(finalPath).size });
+    const renderCheck = buildRenderCheckReport(verification, {
+      checksum,
+      bytes: fs.statSync(finalPath).size,
+      encoderUsed: rendered?.encoderUsed || null,
+      fallbackWarnings: rendered?.fallbackWarnings || [],
+    });
 
     if (prevPath && path.resolve(prevPath) !== path.resolve(finalPath)) {
       void removeFileDeferred(prevPath);

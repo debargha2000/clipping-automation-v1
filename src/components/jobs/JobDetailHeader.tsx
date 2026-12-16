@@ -195,6 +195,9 @@ export function JobDetailHeader({
               <Download size={14} /> Approved only ({stats.approved})
             </a>
           )}
+          <a href={`/api/jobs/${job.id}/diagnostics`} className="btn btn-ghost text-xs" title="Download redacted diagnostics JSON">
+            <Download size={14} /> Diagnostics
+          </a>
           <button className="btn btn-danger" onClick={onRemove} title="Delete job">
             <Trash2 size={14} />
           </button>

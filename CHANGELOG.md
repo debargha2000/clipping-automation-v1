@@ -2,6 +2,25 @@
 
 All notable changes to ClipSmith are documented in this file.
 
+## [3.1.0] - 2026-12-16
+
+### Added & Hardened (Reliability Roadmap Phases 1–4)
+- **Phase 1 — Recovery, Provenance & Render Transparency:**
+  - `jobs.whisper_model` and `jobs.whisper_beam_size` provenance checks (`findReusableSourceJob`, `source-cache.js`, `transcribe.js`) preventing stale transcript reuse across model changes.
+  - Paused/active job checkpoint protection in `pruneStaleTempFiles` and resilient `downloadVodWithRecovery` (`ingest-download.js`) handling format mismatches + network stalls with `.part` preservation.
+  - Instagram `media_publish` ambiguous-outcome container reconciliation (`meta-instagram.js`, `social/queue.js`).
+  - Hermes `hermes_weight_snapshots` automatic pre-update backups + `/api/hermes/rollback`, `source_kind` separation (`editorial` vs `platform_metrics`), and account-cohort median view normalization (`memory.js`).
+  - Per-clip encoder telemetry (`encoderUsed`) and GPU → CPU fallback warnings surfaced in `render_check` and `ClipCard`.
+- **Phase 2 — Approval Safety, Quota Provenance & Diagnostics:**
+  - `clip_revision_hash` approval binding on `publish_targets` (`APPROVAL_STALE` pause guard on clip edits/rejection), persistent global banner when `CLIPSMITH_SOCIAL_PRIVACY_LOCK=0`, OAuth reconnect overwrite confirmation, and quota provenance labels in `/social`.
+  - Redacted JSON diagnostics downloads (`/api/diagnostics`, `/api/jobs/:id/diagnostics`), post-probe resolved-URL SSRF validation (`assertPublicSourceUrl`) in `downloadVodWithRecovery`, `npm run audit`, and rotated multi-audio render edge-case test coverage.
+- **Phase 3 — Custom Vocabulary, Language Hint & Diversity:**
+  - Per-job `vocabulary_prompt` (`initial_prompt`) and `source_language` support from `/new` UI through `scripts/transcribe.py` + provenance cache keys.
+  - Token-Jaccard near-duplicate topic suppression in `dedupeRankedWindows` and preset/language benchmark grouping (`summarizeScoringByGroup`).
+- **Phase 4 — Cross-Platform Testing & CI:**
+  - Cross-platform speech synthesis fallback (`win32` SAPI / `darwin` `say` / Linux `espeak-ng`) in `tests/helpers/media-fixture.js`.
+  - Isolated child `SIGKILL` crash-injection recovery test (`phase234-hardening.test.js`), GitHub Actions CI workflow (`.github/workflows/ci.yml`), and `docs/RELEASE_CHECKLIST.md`.
+
 ## [2.5.0] - 2026-12-10
 
 ### Added

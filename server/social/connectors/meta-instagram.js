@@ -1,5 +1,6 @@
 import { getConfig } from '../../config.js';
 import { ProviderHttpError, pickMetricCount, socialFetchJson } from '../http-client.js';
+import { normalizeCaptionForHash } from '../templates.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -18,15 +19,39 @@ export const instagramConnector = {
     };
   },
 
-  async verifyRemote({ target, accessToken }) {
-    const mediaId = target.remote_id || target.options?.published_media_id;
-    if (!mediaId) return { exists: false, uncertain: Boolean(target.options?.publish_attempted) };
+  async verifyRemote({ target, account, accessToken }) {
     const cfg = getConfig().social.meta;
-    const data = await socialFetchJson(
-      `${cfg.graphBase}/${encodeURIComponent(mediaId)}?fields=id,permalink,media_product_type&access_token=${encodeURIComponent(accessToken)}`
-    );
-    if (!data?.id) return { exists: false };
-    return { exists: true, remoteId: data.id, permalink: data.permalink || null };
+    const mediaId = target.remote_id || target.options?.published_media_id;
+    if (mediaId) {
+      const data = await socialFetchJson(
+        `${cfg.graphBase}/${encodeURIComponent(mediaId)}?fields=id,permalink,media_product_type&access_token=${encodeURIComponent(accessToken)}`
+      );
+      if (!data?.id) return { exists: false };
+      return { exists: true, remoteId: data.id, permalink: data.permalink || null };
+    }
+    const containerId = target.options?.container_id;
+    if (containerId) {
+      const st = await socialFetchJson(
+        `${cfg.graphBase}/${encodeURIComponent(containerId)}?fields=id,status_code,status&access_token=${encodeURIComponent(accessToken)}`
+      ).catch(() => null);
+      const code = String(st?.status_code || '').toUpperCase();
+      if (code === 'PUBLISHED' && account?.external_id) {
+        const list = await socialFetchJson(
+          `${cfg.graphBase}/${encodeURIComponent(account.external_id)}/media?fields=id,caption,permalink&limit=10&access_token=${encodeURIComponent(accessToken)}`
+        ).catch(() => null);
+        const want = normalizeCaptionForHash((target.rendered_caption || '').slice(0, 2200));
+        const matches = (list?.data || []).filter(m => want && normalizeCaptionForHash(m?.caption || '') === want);
+        if (matches.length === 1 && matches[0]?.id) {
+          return { exists: true, remoteId: matches[0].id, permalink: matches[0].permalink || null };
+        }
+        return { exists: false, uncertain: true, containerId };
+      }
+      if (code === 'PUBLISHED') return { exists: false, uncertain: true, containerId };
+      if ((code === 'EXPIRED' || code === 'ERROR') && !target.options?.publish_attempted) {
+        return { exists: false, containerExpired: true };
+      }
+    }
+    return { exists: false, uncertain: Boolean(target.options?.publish_attempted) };
   },
 
   async fetchMetrics({ target, accessToken }) {

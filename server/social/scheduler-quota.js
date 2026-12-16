@@ -110,5 +110,9 @@ export function computeAccountQuotaSnapshot(db, account, now = new Date()) {
     containerCap,
     minSpacingSec,
     lastActivityAt: lastRow?.last_ts || null,
+    quotaSource: account.platform === 'instagram' ? 'configured_cap_plus_live_probe' : 'configured_safety_cap',
+    quotaSourceLabel: account.platform === 'instagram'
+      ? 'Configured cap (live IG quota verified at publish)'
+      : 'Configured safety cap (not official provider limit)',
   };
 }

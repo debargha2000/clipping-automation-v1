@@ -129,11 +129,21 @@ export function applySchema(db) {
       created_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS hermes_weight_snapshots (
+      id TEXT PRIMARY KEY,
+      label TEXT NOT NULL,
+      trigger TEXT NOT NULL DEFAULT 'auto',
+      weights_json TEXT NOT NULL,
+      feedback_count INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_stages_job ON pipeline_stages(job_id, position);
     CREATE INDEX IF NOT EXISTS idx_transcript_job ON transcript_segments(job_id, idx);
     CREATE INDEX IF NOT EXISTS idx_clips_job ON clips(job_id, score DESC);
     CREATE INDEX IF NOT EXISTS idx_feedback_created ON feedback(created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_hermes_runs_job ON hermes_runs(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_hermes_snapshots_created ON hermes_weight_snapshots(created_at DESC);
   `);
 
   const ensureCol = (table, col, def) => {
@@ -155,6 +165,11 @@ export function applySchema(db) {
   ensureCol('jobs', 'subtitle_style', "TEXT NOT NULL DEFAULT 'karaoke'");
   ensureCol('jobs', 'show_hook_banner', 'INTEGER NOT NULL DEFAULT 1');
   ensureCol('jobs', 'auto_delete_source', 'INTEGER NOT NULL DEFAULT 0');
+  ensureCol('jobs', 'whisper_model', 'TEXT');
+  ensureCol('jobs', 'whisper_beam_size', 'INTEGER');
+  ensureCol('jobs', 'vocabulary_prompt', 'TEXT');
+  ensureCol('jobs', 'source_language', 'TEXT');
+  ensureCol('feedback', 'source_kind', "TEXT NOT NULL DEFAULT 'editorial'");
   if (ensureCol('jobs', 'progress_pct', 'INTEGER NOT NULL DEFAULT 0')) {
     db.exec(`UPDATE jobs SET progress_pct = 100 WHERE status = 'done';`);
   }

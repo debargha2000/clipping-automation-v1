@@ -16,6 +16,8 @@ export async function runParallelWhisper({
   durationSec,
   plan,
   whisperCfg,
+  vocabularyPrompt = null,
+  sourceLanguage = null,
   resume = false,
   act = null,
   registerChild,
@@ -54,7 +56,12 @@ export async function runParallelWhisper({
     const trRes = await runProcess(python, [scriptPath, wavPath, transcriptJsonPath, modelName], {
       timeoutMs: whisperCfg.timeoutMs,
       idleTimeoutMs: whisperCfg.idleTimeoutMs,
-      env: { WHISPER_THREADS: String(threads), CLIPSMITH_WHISPER_RESUME: resume ? '1' : '0' },
+      env: {
+        WHISPER_THREADS: String(threads),
+        CLIPSMITH_WHISPER_RESUME: resume ? '1' : '0',
+        ...(vocabularyPrompt ? { CLIPSMITH_WHISPER_PROMPT: String(vocabularyPrompt) } : {}),
+        ...(sourceLanguage ? { CLIPSMITH_WHISPER_LANG: String(sourceLanguage) } : {}),
+      },
       onChild: registerChild,
       onStderr: chunk => {
         const hit = [...chunk.matchAll(/\[progress\]\s+(\d+)%\s*([^\r\n]*)/g)].at(-1);
@@ -112,7 +119,12 @@ export async function runParallelWhisper({
         {
           timeoutMs: whisperCfg.timeoutMs,
           idleTimeoutMs: whisperCfg.idleTimeoutMs,
-          env: { WHISPER_THREADS: String(threadsPerWorker), CLIPSMITH_WHISPER_RESUME: resume ? '1' : '0' },
+          env: {
+            WHISPER_THREADS: String(threadsPerWorker),
+            CLIPSMITH_WHISPER_RESUME: resume ? '1' : '0',
+            ...(vocabularyPrompt ? { CLIPSMITH_WHISPER_PROMPT: String(vocabularyPrompt) } : {}),
+            ...(sourceLanguage ? { CLIPSMITH_WHISPER_LANG: String(sourceLanguage) } : {}),
+          },
           onChild: registerChild,
           onStderr: chunk => {
             const hit = [...chunk.matchAll(/\[progress\]\s+(\d+)%/g)].at(-1);

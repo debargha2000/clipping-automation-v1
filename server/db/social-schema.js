@@ -140,4 +140,9 @@ export function applySocialSchema(db) {
       SELECT RAISE(ABORT, 'publish_targets identity fields are immutable');
     END;
   `);
+
+  const tgtCols = db.prepare('PRAGMA table_info(publish_targets)').all().map(c => c.name);
+  if (!tgtCols.includes('clip_revision_hash')) {
+    db.exec('ALTER TABLE publish_targets ADD COLUMN clip_revision_hash TEXT;');
+  }
 }

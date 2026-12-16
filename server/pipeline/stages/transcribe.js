@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { getConfig } from '../../config.js';
-import { findReusableSourceJob, getJobBundle, replaceTranscript, updateStage } from '../../db/repositories.js';
+import { findReusableSourceJob, getJobBundle, replaceTranscript, updateJob, updateStage } from '../../db/repositories.js';
 import { killProcessTree, readJsonSafe, removeFileSafeSync, renameWithRetrySync, runProcess } from '../../infra/process.js';
 import { PROJECT_ROOT, resolveBinaries } from '../../paths.js';
 import { detectAudioPeaks, probeWhisperRuntime } from '../media.js';
@@ -25,18 +25,26 @@ export async function executeTranscribeStage({
   act = null,
   registerChild,
 }) {
+  const cfg = getConfig();
   const currentJob = getJobBundle(db, jobId, { includeTranscript: false, includeRuns: false }).job;
   if (fromStage !== 'transcribe' && !resume && currentJob.source_key) {
-    const reusable = findReusableSourceJob(db, currentJob.source_key, jobId);
+    const reusable = findReusableSourceJob(db, currentJob.source_key, jobId, {
+      whisperModel: cfg.whisper.model,
+      whisperBeamSize: cfg.whisper.beamSize,
+      vocabularyPrompt: currentJob.vocabulary_prompt,
+      sourceLanguage: currentJob.source_language,
+      expectedDurationSec: currentJob.duration_sec,
+    });
     if (reusable && reusable.seg_count > 0) {
       const cachedSegments = getJobBundle(db, reusable.id, { includeRuns: false })?.transcript || [];
       if (cachedSegments.length > 0) {
         replaceTranscript(db, jobId, cachedSegments);
+        updateJob(db, jobId, { whisper_model: cfg.whisper.model, whisper_beam_size: cfg.whisper.beamSize });
         copyCachedJobArtifacts(path.join(jobsDir, reusable.id), jobDir, ['audio_peaks.json', 'signals.json', 'source_signals.json']);
         const saved = loadSavedSignals(jobDir);
         return {
           audioPeaks: saved.audioPeaks,
-          note: `Reused cached transcript (${cachedSegments.length} segments) from job ${reusable.id.slice(0, 8)}.`,
+          note: `Reused cached transcript (${cachedSegments.length} segments, ${cfg.whisper.model}) from job ${reusable.id.slice(0, 8)}.`,
         };
       }
     }
@@ -45,8 +53,6 @@ export async function executeTranscribeStage({
   const { ffmpeg, python } = resolveBinaries();
   if (!ffmpeg) throw new Error('ffmpeg binary not found');
   if (!python) throw new Error('Python environment (.venv) not found');
-
-  const cfg = getConfig();
   const visualCkptPath = path.join(jobDir, 'visual_timeline.json');
   const parsedVis = resume ? readJsonSafe(visualCkptPath, null) : null;
   const savedVisual = Array.isArray(parsedVis) && parsedVis.length > 0 ? parsedVis : null;
@@ -114,6 +120,8 @@ export async function executeTranscribeStage({
         durationSec: currentJob.duration_sec,
         plan,
         whisperCfg: cfg.whisper,
+        vocabularyPrompt: currentJob.vocabulary_prompt,
+        sourceLanguage: currentJob.source_language,
         resume,
         act,
         registerChild,
@@ -126,6 +134,7 @@ export async function executeTranscribeStage({
 
     payloadLanguage = payload.language || 'auto';
     segments = commitTranscriptPayload(db, jobId, payload);
+    updateJob(db, jobId, { whisper_model: cfg.whisper.model, whisper_beam_size: cfg.whisper.beamSize });
 
     updateStage(db, jobId, 'transcribe', { progress: 93, note: 'Finalizing audio peaks & visual scene timeline…' });
 

@@ -171,12 +171,17 @@ export async function verifyRenderedOutput(outputPath, {
   return { ...checks[0], failures: [], syncChecked: checkSync, quality, outputPath, expectedDurationSec: expectedDuration || null, bytes: stat.size };
 }
 
-export function buildRenderCheckReport(verification, { checksum = null, bytes = null, verifiedAt = new Date().toISOString() } = {}) {
+export function buildRenderCheckReport(
+  verification,
+  { checksum = null, bytes = null, encoderUsed = null, fallbackWarnings = [], verifiedAt = new Date().toISOString() } = {}
+) {
   const meta = verification?.meta || {};
   const quality = verification?.quality || null;
   const loudness = quality?.loudness || null;
+  const warnings = [...new Set([...(quality?.warnings || []), ...(fallbackWarnings || []).filter(Boolean)])];
   return {
     verifiedAt,
+    ...(encoderUsed ? { encoderUsed } : {}),
     width: Number(meta.width || 0) || null,
     height: Number(meta.height || 0) || null,
     durationSec: Number(meta.durationSec || 0) || null,
@@ -192,6 +197,6 @@ export function buildRenderCheckReport(verification, { checksum = null, bytes = 
     silenceRatio: quality ? Number(quality.silenceRatio || 0) : null,
     blackSec: quality ? Number(quality.blackSec || 0) : null,
     blackRatio: quality ? Number(quality.blackRatio || 0) : null,
-    qualityWarnings: quality?.warnings || [],
+    qualityWarnings: warnings,
   };
 }

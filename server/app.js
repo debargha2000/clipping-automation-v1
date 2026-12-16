@@ -7,6 +7,8 @@ import { isHttpError } from './http/errors.js';
 import { createRenderCoordinator } from './http/render-coordinator.js';
 import { applySecurityAndCors } from './http/security.js';
 import { handleClipRoutes } from './http/routes/clips.js';
+import { handleDiagnosticRoutes } from './http/routes/diagnostics.js';
+import { handleHermesRoutes } from './http/routes/hermes.js';
 import { handleJobRoutes } from './http/routes/jobs.js';
 import { handlePublishRoutes } from './http/routes/social-publish.js';
 import { handleSocialRoutes } from './http/routes/social.js';
@@ -40,6 +42,8 @@ export function createApp({ dbPath = null, disableWorker = false, distDir = null
       if (await handleSocialRoutes(ctx)) return;
       if (await handlePublishRoutes(ctx)) return;
       if (await handleStorageRoutes(ctx)) return;
+      if (await handleDiagnosticRoutes(ctx)) return;
+      if (await handleHermesRoutes(ctx)) return;
       if (await handleSystemRoutes(ctx)) return;
 
       if (pathname.startsWith('/api/')) {

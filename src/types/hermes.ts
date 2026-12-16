@@ -57,6 +57,7 @@ export type Feedback = {
   clip_id: string;
   job_id: string;
   decision: 'approved' | 'rejected' | 'metrics';
+  source_kind?: 'editorial' | 'platform_metrics';
   views: number | null;
   retention_pct: number | null;
   ctr_pct: number | null;
@@ -64,6 +65,14 @@ export type Feedback = {
   notes: string | null;
   tags_snapshot: string[];
   hook_words: number;
+  created_at: string;
+};
+
+export type HermesWeightSnapshot = {
+  id: string;
+  label: string;
+  trigger: string;
+  feedback_count: number;
   created_at: string;
 };
 
@@ -82,6 +91,7 @@ export type HermesData = {
   memory: HermesRow[];
   cli: HermesCliInfo;
   runs: HermesRun[];
+  snapshots?: HermesWeightSnapshot[];
   metrics: {
     totalJobs: number;
     totalClips: number;

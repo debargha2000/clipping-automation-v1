@@ -3,62 +3,23 @@ import path from 'node:path';
 import { getConfig } from '../../config.js';
 import { findReusableSourceJob, getJobBundle, updateJob } from '../../db/repositories.js';
 import { canonicalizeStreamUrl, computeFileSha256, linkOrCopyFile } from '../../infra/fs-cache.js';
-import { getDiskFreeBytes, readJsonSafe, removeFileSafeSync, runProcess } from '../../infra/process.js';
+import { readJsonSafe, removeFileSafeSync } from '../../infra/process.js';
 import { assertPublicSourceUrl } from '../../infra/url-guard.js';
 import { resolveBinaries } from '../../paths.js';
 import { probeMedia } from '../media.js';
-import { createYtdlpProgressParser, formatBytes, formatEta } from '../progress.js';
+import { formatEta } from '../progress.js';
 import { verifyMediaContinuity } from '../seek-guard.js';
-import { extractYtdlpSignals } from '../signals.js';
 import { copyCachedJobArtifacts } from './signal-cache.js';
+import {
+  buildYtdlpDownloadArgs,
+  buildYtdlpFormat,
+  downloadVodWithRecovery,
+  findCompletedSourceFile,
+} from './ingest-download.js';
 
-export function buildYtdlpFormat(maxHeight = 1080) {
-  const h = Math.max(360, Math.min(2160, Number(maxHeight) || 1080));
-  return (
-    `bv*[height<=${h}][protocol!*=m3u8][vcodec^=avc]+ba[protocol!*=m3u8][acodec^=mp4a]/` +
-    `bv*[height<=${h}][protocol!*=m3u8][ext=webm]+ba[protocol!*=m3u8][ext=webm]/` +
-    `bv*[height<=${h}][protocol!*=m3u8]+ba[protocol!*=m3u8]/` +
-    `bv*[height<=${h}]+ba/b[height<=${h}]/b`
-  );
-}
+export { buildYtdlpDownloadArgs, buildYtdlpFormat };
 
 const SOURCE_QUALITY_HEIGHTS = { '360': 360, '480': 480, '720': 720, '1080': 1080 };
-
-export function buildYtdlpDownloadArgs({ url, jobDir, maxHeight = 1080, maxFilesizeMb = 0, jsRuntimeArgs = [], ffmpeg = null }) {
-  const args = [
-    ...jsRuntimeArgs,
-    ...(ffmpeg ? ['--ffmpeg-location', ffmpeg] : []),
-    '--no-playlist',
-    '--continue',
-    '--no-quiet',
-    '--progress',
-    '--newline',
-    '-f', buildYtdlpFormat(maxHeight),
-    '--merge-output-format', 'mp4/webm/mkv',
-    '--abort-on-unavailable-fragments',
-    '--fragment-retries', '10',
-    '--retries', '10',
-    '--concurrent-fragments', '4',
-    '--print', 'after_move:filepath',
-    '-o', path.join(jobDir, 'source.%(ext)s'),
-  ];
-  if (maxFilesizeMb > 0) args.push('--max-filesize', `${maxFilesizeMb}M`);
-  args.push(url);
-  return args;
-}
-
-function cleanPartialSourceFiles(jobDir) {
-  try {
-    for (const f of fs.readdirSync(jobDir)) {
-      if (f.startsWith('source') && (f.includes('.part') || f.endsWith('.ytdl'))) removeFileSafeSync(path.join(jobDir, f));
-    }
-  } catch {}
-}
-
-function findCompletedSourceFile(jobDir, recordedPath = null) {
-  if (recordedPath && fs.existsSync(recordedPath)) return recordedPath;
-  try { const hit = fs.readdirSync(jobDir).find(f => /^source\.(mp4|webm|mkv)$/i.test(f)); return hit ? path.join(jobDir, hit) : null; } catch { return null; }
-}
 
 export async function executeIngestStage({ db, jobId, jobsDir, jobDir, fromStage, resume = false, act = null, registerChild, onProgress = null }) {
   const report = (pct, note) => onProgress?.({ progress: pct, note });
@@ -132,7 +93,6 @@ export async function executeIngestStage({ db, jobId, jobsDir, jobDir, fromStage
           return `Reused cached VOD media from job ${reusable.id.slice(0, 8)} (${meta.width}x${meta.height}, ${meta.durationSec.toFixed(1)}s).`;
         }
       } catch {
-        // Cached source failed continuity validation; remove copy and download cleanly.
         removeFileSafeSync(localCopy);
       }
     }
@@ -154,7 +114,6 @@ export async function executeIngestStage({ db, jobId, jobsDir, jobDir, fromStage
     if (act?.pauseRequested || act?.cancelled) throw new Error('Paused by user');
     const { ytdlp, ffmpeg } = resolveBinaries();
     if (!ytdlp) throw new Error('yt-dlp binary not found on this machine.');
-
     const { ytdlpIdleTimeoutMs, ytdlpMaxFilesizeMb, ytdlpMaxHeight } = getConfig().media;
     const maxHeight = SOURCE_QUALITY_HEIGHTS[currentJob.source_quality] || ytdlpMaxHeight || 1080;
     const ytdlpCacheDir = path.join(getConfig().server.dataDir, '.ytdlp-cache');
@@ -162,62 +121,14 @@ export async function executeIngestStage({ db, jobId, jobsDir, jobDir, fromStage
       ...(process.execPath ? ['--js-runtimes', `node:${process.execPath}`, '--remote-components', 'ejs:github'] : []),
       '--cache-dir', ytdlpCacheDir,
     ];
-
-    report(10, 'Probing VOD stream formats & chapters via yt-dlp…');
-    const metaRes = await runProcess(ytdlp, [
-      ...jsRuntimeArgs, '--dump-single-json', '--no-playlist', '--no-warnings', currentJob.stream_url,
-    ], { onChild: registerChild, idleTimeoutMs: ytdlpIdleTimeoutMs });
-    if (metaRes.code !== 0) {
-      throw new Error(`yt-dlp metadata probe failed: ${(metaRes.stderr || metaRes.stdout).trim().slice(-400)}`);
-    }
-    let info = {};
-    try { info = JSON.parse(metaRes.stdout); } catch {}
-    if (info.is_live) {
-      throw new Error('Source is currently a live stream. ClipSmith processes finished VODs/recordings; wait until the stream ends or use a local video file.');
-    }
-
-    ytSignals = extractYtdlpSignals(info);
-    if (ytSignals.heatmap.length > 0 || ytSignals.chapters.length > 0) {
-      try { fs.writeFileSync(srcSigPath, JSON.stringify(ytSignals)); } catch {}
-    }
-
-    const expectedBytes = Number(info.filesize_approx || info.filesize || 0);
-    const freeBytes = getDiskFreeBytes(jobDir);
-    if (expectedBytes > 0) {
-      if (freeBytes > 0 && freeBytes < expectedBytes * 1.2) {
-        throw new Error(`Not enough free disk space (needs ~${(expectedBytes / 1e9).toFixed(1)} GB, ${(freeBytes / 1e9).toFixed(1)} GB free).`);
-      }
-    }
-    const hasPart = fs.existsSync(jobDir) && fs.readdirSync(jobDir).some(f => f.startsWith('source') && f.includes('.part'));
-  const diskNote = freeBytes > 0 ? ` · ${formatBytes(freeBytes)} free disk` : '';
-  report(hasPart ? 18 : 16, `${hasPart ? `Resuming ${maxHeight}p VOD download from saved .part data…` : `Downloading continuous ${maxHeight}p VOD stream…`}${diskNote}`);
-  const dlArgs = buildYtdlpDownloadArgs({ url: currentJob.stream_url, jobDir, maxHeight, maxFilesizeMb: ytdlpMaxFilesizeMb, jsRuntimeArgs, ffmpeg });
-  let lastReportAt = 0;
-  const parseDlProgress = createYtdlpProgressParser((pct, note) => {
-    const free = getDiskFreeBytes(jobDir);
-    report(pct, `${note}${free > 0 ? ` · ${formatBytes(free)} free disk` : ''}`);
-  });
-  const parseMetaLog = chunk => {
-    if (Date.now() - lastReportAt < 500) return;
-    if (/Solving JS challenges|Downloading webpage/i.test(chunk)) { lastReportAt = Date.now(); report(11, 'Solving YouTube challenge & fetching stream formats…'); }
-  };
-  const dlRes = await runProcess(ytdlp, dlArgs, {
-    onChild: registerChild, env: { PYTHONUNBUFFERED: '1' }, idleTimeoutMs: ytdlpIdleTimeoutMs,
-    onStdout: chunk => { parseDlProgress(chunk); parseMetaLog(chunk); },
-    onStderr: chunk => { parseDlProgress(chunk); parseMetaLog(chunk); },
-  });
-  if (dlRes.code !== 0) throw new Error(`yt-dlp download failed: ${(dlRes.stderr || dlRes.stdout).trim().slice(-400)}`);
-  cleanPartialSourceFiles(jobDir);
-  const printedPath = dlRes.stdout.split(/\r?\n/).map(s => s.trim()).reverse().find(l => l && fs.existsSync(l));
-  if (printedPath) {
-    sourcePath = printedPath;
-  } else {
-    const candidates = fs.readdirSync(jobDir)
-      .filter(f => f.startsWith('source.') && !f.includes('.part') && !f.endsWith('.ytdl'))
-      .map(f => ({ f, m: fs.statSync(path.join(jobDir, f)).mtimeMs })).sort((a, b) => b.m - a.m);
-    if (!candidates[0]) throw new Error('yt-dlp finished without producing a source media file.');
-    sourcePath = path.join(jobDir, candidates[0].f);
-  }
+    const acquired = await downloadVodWithRecovery({
+      ytdlp, ffmpeg, streamUrl: currentJob.stream_url, jobDir, srcSigPath,
+      maxHeight, maxFilesizeMb: ytdlpMaxFilesizeMb, idleTimeoutMs: ytdlpIdleTimeoutMs,
+      jsRuntimeArgs, act, registerChild, report,
+      allowPrivateUrls: getConfig().server.allowPrivateUrls,
+    });
+    sourcePath = acquired.sourcePath;
+    ytSignals = acquired.ytSignals;
   }
 
   report(90, 'Verifying stream continuity & audio/video alignment…');

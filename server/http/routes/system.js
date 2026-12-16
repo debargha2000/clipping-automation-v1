@@ -2,8 +2,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getConfig } from '../../config.js';
-import { seedHermesMemoryOn, withTransaction } from '../../db/connection.js';
-import { getHealthCounts, getHermesOverview, listFeedbackEntries, updateClipRenderState } from '../../db/repositories.js';
+import { withTransaction } from '../../db/connection.js';
+import { getHealthCounts, listFeedbackEntries, updateClipRenderState } from '../../db/repositories.js';
 import { probeHermesCli } from '../../hermes/cli.js';
 import { recordClipFeedbackAndLearn } from '../../hermes/memory.js';
 import { createDataBackup, validateBackupDir } from '../../infra/backup.js';
@@ -34,7 +34,7 @@ function parseMetric(value, field, { min, max, integer = false }) {
   return n;
 }
 
-export async function handleSystemRoutes({ req, res, reqUrl, pathname, db, dirs }) {
+export async function handleSystemRoutes({ req, res, pathname, db, dirs }) {
   if (pathname === '/api/health' && req.method === 'GET') {
     const bins = resolveBinaries();
     const [cli, whisper] = await Promise.all([probeHermesCli(), probeWhisperRuntime()]);
@@ -192,18 +192,6 @@ export async function handleSystemRoutes({ req, res, reqUrl, pathname, db, dirs 
     } catch (err) {
       throw new BadRequestError(err?.message || 'Backup creation failed');
     }
-    return true;
-  }
-
-  if (pathname === '/api/hermes' && req.method === 'GET') {
-    const forceRefresh = reqUrl.searchParams.get('refresh') === '1';
-    const [overview, cli] = [getHermesOverview(db), await probeHermesCli({ force: forceRefresh })];
-    sendJson(res, 200, { ...overview, cli });
-    return true;
-  }
-
-  if (pathname === '/api/seed-hermes' && req.method === 'POST') {
-    sendJson(res, 200, seedHermesMemoryOn(db));
     return true;
   }
 

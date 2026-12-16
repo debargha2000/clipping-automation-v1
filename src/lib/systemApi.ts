@@ -29,6 +29,10 @@ export function seedHermesRequest() {
   return postJson<{ inserted?: number }>('/api/seed-hermes');
 }
 
+export function rollbackHermesWeightsRequest(snapshotId: string) {
+  return postJson<{ ok: boolean; snapshotId: string; restored: number; label: string }>('/api/hermes/rollback', { snapshot_id: snapshotId });
+}
+
 export type BackupSnapshotInfo = {
   name: string;
   path: string;

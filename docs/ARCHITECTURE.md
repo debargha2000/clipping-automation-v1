@@ -14,12 +14,12 @@ ClipSmith follows a layered, single-responsibility modular architecture built fo
 | `server/app.js` | Node `http.Server` entrypoint, URL decoding guard, CORS/security middleware, route dispatch, and typed `HttpError` serialization. |
 | `server/subtitles.js` | Synchronized `.ass` (karaoke/bold/clean) & `.srt` caption generation + FFmpeg filter-path escaping. |
 | `server/infra/` | Pure OS/filesystem, backup, benchmark, and quota-pruning infrastructure (`process.js`, `fs-ops.js`, `fs-cache.js`, `backup.js`, `storage-guard.js`, `scoring-benchmark.js`). |
-| `server/db.js` *(barrel)* | Backwards-compatible SQLite facade over `server/db/{connection,schema,social-schema,constants,serializers,repositories}.js` and `repos/{jobs,clips,hermes,social,publish}.js`. |
+| `server/db.js` *(barrel)* | Backwards-compatible SQLite facade over `server/db/{connection,schema,social-schema,constants,serializers,repositories}.js` and `repos/{jobs,source-cache,clips,hermes,social,publish}.js`. |
 | `server/hermes.js` *(barrel)* | Facade over `server/hermes/{capabilities,memory,transcript,word-snap,heuristics,probe,preflight,calibration,json-extract,prompt,chapters,select,cli}.js`. |
-| `server/pipeline.js` *(barrel)* | Facade over `server/pipeline/{queue,resources,framing,media,probe,progress,reconcile,reconcile-fs,render-qa-metrics,rendered-output-check,runner-errors,seek-guard,transcript-commit,signals.js,stages.js}` (`signals/*` & `stages/*`, including `stages/{score,render-clip}.js`). |
+| `server/pipeline.js` *(barrel)* | Facade over `server/pipeline/{queue,resources,framing,media,probe,progress,reconcile,reconcile-fs,render-qa-metrics,rendered-output-check,runner-errors,seek-guard,transcript-commit,signals.js,stages.js}` (`signals/*` & `stages/*`, including `stages/{ingest-download,whisper-pool,score,render-clip}.js`). |
 | `server/social/` | Multi-account publishing vault (`vault.js`), PKCE OAuth (`oauth.js`, `oauth-providers.js`), SigV4 S3/R2 staging & TTL sweep (`upload.js`), templates (`templates.js`), rolling-quota planner (`scheduler.js`, `scheduler-quota.js`, `quota-retry.js`), queue & cancellation (`queue.js`, `cancel.js`, `publish-outcome.js`), metrics feedback (`feedback.js`), and connectors (`connectors/{index,youtube,meta-instagram,meta-facebook,tiktok}.js`). |
 | `scripts/` | Python workers for multi-threaded Faster-Whisper (`transcribe.py`) and PyAV/NumPy dynamic subject framing (`analyze_framing.py`); backup/restore CLIs (`backup-data.mjs`, `restore-data.mjs`); empirical benchmark (`benchmark.mjs`), tuning (`tune-weights.mjs`), and watch-folder automation (`watch-folder.mjs`). |
-| `server/http/` | HTTP constants, typed errors (`errors.js`), input validators (`validators.js`, `clip-validators.js`), origin/token security (`security.js`), streaming/static I/O (`io.js`), interactive render coordinator, and domain routers (`routes/{jobs*,clips,storage,system,social,social-publish}.js`). |
+| `server/http/` | HTTP constants, typed errors (`errors.js`), input validators (`validators.js`, `clip-validators.js`), origin/token security (`security.js`), streaming/static I/O (`io.js`), interactive render coordinator, and domain routers (`routes/{jobs*,clips,hermes,diagnostics,storage,system,social,social-publish}.js`). |
 
 ### Frontend (`src/`)
 
@@ -38,9 +38,9 @@ ClipSmith follows a layered, single-responsibility modular architecture built fo
 | Directory | Scope |
 |---|---|
 | `tests/helpers/` | Isolated app + DB + temp dir lifecycle fixtures (`test-env.js`, `media-fixture.js`). |
-| `tests/unit/` | Fast domain unit suites (`config-errors`, `db`, `subtitles-media`, `hermes`, `signals`, `http-api`, `rendered-output-check`, `download-progress`, `manual-framing`, `media-preview-integrity`, `pipeline-recovery`, `watch-folder-stream`, `weight-tuning`, and `social-{api-recovery,connectors,scheduler,templates-feedback,vault-oauth}`). |
+| `tests/unit/` | Fast domain unit suites (`config-errors`, `db`, `subtitles-media`, `hermes`, `signals`, `http-api`, `rendered-output-check`, `download-progress`, `manual-framing`, `media-preview-integrity`, `pipeline-recovery`, `watch-folder-stream`, `weight-tuning`, `phase1-reliability`, `phase234-hardening`, and `social-{api-recovery,connectors,scheduler,templates-feedback,vault-oauth}`). |
 | `tests/ui.test.js` | Headless Chrome DOM smoke test across built SPA routes. |
-| `tests/e2e.test.js` | Windows Speech + FFmpeg + faster-whisper + Hermes + ZIP end-to-end pipeline verification. |
+| `tests/e2e.test.js` | Cross-platform (`win32` SAPI / `darwin` say / Linux `espeak-ng`) + FFmpeg + faster-whisper + Hermes + ZIP end-to-end verification. |
 
 ## Engineering & Modularity Rules
 

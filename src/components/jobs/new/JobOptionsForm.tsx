@@ -175,6 +175,36 @@ export function JobOptionsForm({
           onChange={renderTopN => onChange({ renderTopN })}
         />
       )}
+
+      <div className="grid sm:grid-cols-2 gap-3">
+        <Field label="Speech language" hint="Auto-detect or pin language for Whisper">
+          <select
+            className="inp text-sm"
+            aria-label="Speech language"
+            value={values.sourceLanguage}
+            onChange={e => onChange({ sourceLanguage: e.target.value })}
+          >
+            <option value="auto">Auto-detect</option>
+            <option value="en">English (en)</option>
+            <option value="es">Spanish (es)</option>
+            <option value="hi">Hindi (hi)</option>
+            <option value="fr">French (fr)</option>
+            <option value="de">German (de)</option>
+            <option value="pt">Portuguese (pt)</option>
+            <option value="ja">Japanese (ja)</option>
+            <option value="ko">Korean (ko)</option>
+          </select>
+        </Field>
+        <Field label="Custom vocabulary" hint="Optional names, game terms, or jargon">
+          <input
+            className="inp text-sm"
+            placeholder="e.g. ClipSmith, Valorant, Debargha"
+            value={values.vocabularyPrompt}
+            maxLength={500}
+            onChange={e => onChange({ vocabularyPrompt: e.target.value })}
+          />
+        </Field>
+      </div>
     </>
   );
 }

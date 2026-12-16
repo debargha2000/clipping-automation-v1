@@ -1,14 +1,16 @@
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { Activity, ListChecks, Scissors, Share2, Sparkles, Settings2, Plus } from 'lucide-react';
+import { Activity, AlertTriangle, ListChecks, Scissors, Share2, Sparkles, Settings2, Plus } from 'lucide-react';
 import { ReactNode, useEffect, useState } from 'react';
-import { seedHermesRequest } from '../lib/api';
+import { fetchSocialHealth, seedHermesRequest } from '../lib/api';
 import { StatusChip } from './ui/Primitives';
 
 export default function Shell({ children }: { children: ReactNode }) {
   const loc = useLocation();
   const [seeded, setSeeded] = useState<string | null>(null);
+  const [publicUnlocked, setPublicUnlocked] = useState(false);
 
   useEffect(() => {
+    fetchSocialHealth().then(h => setPublicUnlocked(Boolean(h && !h.privacyLock))).catch(() => {});
     if (sessionStorage.getItem('hermes_seeded') === '1') return;
     seedHermesRequest()
       .then(j => {
@@ -70,6 +72,13 @@ export default function Shell({ children }: { children: ReactNode }) {
           </div>
         </div>
       </header>
+
+      {publicUnlocked && (
+        <div className="bg-amber-950/50 border-b border-amber-700/60 px-6 py-2 text-xs mono text-amber-200 flex items-center justify-center gap-2">
+          <AlertTriangle size={13} className="shrink-0" />
+          <span>Public social posting unlocked (CLIPSMITH_SOCIAL_PRIVACY_LOCK=0) — inspect targets before queuing.</span>
+        </div>
+      )}
 
       <main className="flex-1 max-w-[1400px] w-full mx-auto px-6 py-8">
         {children}

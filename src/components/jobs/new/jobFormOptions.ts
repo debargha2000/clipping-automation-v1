@@ -23,6 +23,8 @@ export type JobFormValues = {
   reframeMode: ReframeMode;
   subtitleStyle: SubtitleStyle;
   showHookBanner: boolean;
+  vocabularyPrompt: string;
+  sourceLanguage: string;
   hermesModel: string;
   hermesReasoning: HermesReasoningLevel;
   discoveryMode: DiscoveryMode;
@@ -39,6 +41,8 @@ export const DEFAULT_JOB_FORM_VALUES: JobFormValues = {
   reframeMode: 'dynamic_crop',
   subtitleStyle: 'karaoke',
   showHookBanner: true,
+  vocabularyPrompt: '',
+  sourceLanguage: 'auto',
   hermesModel: '',
   hermesReasoning: 'medium',
   discoveryMode: 'all_best',

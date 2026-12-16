@@ -103,6 +103,8 @@ export default function NewJob() {
         subtitle_style: values.subtitleStyle,
         show_hook_banner: values.showHookBanner,
         auto_delete_source: sourceType === 'url' ? values.autoDeleteSource : false,
+        vocabulary_prompt: values.vocabularyPrompt.trim() || null,
+        source_language: values.sourceLanguage === 'auto' ? null : values.sourceLanguage,
         target_count: values.count,
       });
       nav(`/jobs/${id}`);

@@ -59,6 +59,9 @@ export default function SocialAccounts() {
   const oauthErrParam = params.get('oauth_error');
 
   async function startConnect(platform: SocialPlatform) {
+    if (accounts.some(a => a.platform === platform)) {
+      if (!confirm(`A ${platform} account is already connected. Reconnecting may replace its stored OAuth tokens. Continue?`)) return;
+    }
     setBusy(`connect:${platform}`);
     setErr(null);
     try {
@@ -186,6 +189,9 @@ export default function SocialAccounts() {
                       <div className="h-1.5 rounded bg-[#151922] overflow-hidden">
                         <div className="h-full bg-[var(--color-accent)] transition-all" style={{ width: `${pct}%` }} />
                       </div>
+                      {q.quotaSourceLabel && (
+                        <div className="mono text-[10px] text-[var(--color-ink-mute)]">{q.quotaSourceLabel}</div>
+                      )}
                     </div>
                   )}
                   <div className="flex flex-wrap gap-2 pt-1">

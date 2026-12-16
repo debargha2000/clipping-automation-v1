@@ -31,9 +31,9 @@ export function insertPublishTargetsBatch(db, items) {
     const stmt = db.prepare(`
       INSERT INTO publish_targets (
         id, job_id, clip_id, account_id, platform, idempotency_key, priority_tier,
-        rendered_title, rendered_caption, caption_hash, options_json, status,
+        rendered_title, rendered_caption, caption_hash, clip_revision_hash, options_json, status,
         scheduled_at, max_attempts, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(clip_id, account_id) DO NOTHING
     `);
     for (const item of items) {
@@ -50,6 +50,7 @@ export function insertPublishTargetsBatch(db, items) {
         item.rendered_title || '',
         item.rendered_caption || '',
         item.caption_hash || '',
+        item.clip_revision_hash || null,
         JSON.stringify(item.options || {}),
         item.scheduled_at ? 'scheduled' : 'pending',
         item.scheduled_at || null,

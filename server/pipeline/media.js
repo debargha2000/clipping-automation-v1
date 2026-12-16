@@ -115,13 +115,23 @@ export async function renderSingleClip({
   const encodeNonEmpty = r => r.code === 0 && fs.existsSync(outputPath) && (() => { try { return fs.statSync(outputPath).size > 0; } catch { return false; } })();
   const withSlot = fn => (acquireEncodeSlot ? acquireEncodeSlot(fn) : fn(null));
   const hasGpuEnc = vArgs => ['h264_nvenc', 'h264_amf', 'h264_qsv'].some(enc => vArgs.includes(enc));
+  const codecOf = vArgs => {
+    const idx = Array.isArray(vArgs) ? vArgs.indexOf('-c:v') : -1;
+    return idx >= 0 && vArgs[idx + 1] ? String(vArgs[idx + 1]) : 'libx264';
+  };
+
+  let encoderUsed = 'libx264';
+  let primaryWantedGpu = false;
+  const fallbackWarnings = [];
 
   let res = await withSlot(async livePlan => {
     const effThreads = livePlan?.ffmpegThreadsPerWorker || renderThreads;
     const encArgs = await resolveVideoEncoderArgs({ renderThreads: effThreads, resourcePlan: livePlan });
+    encoderUsed = codecOf(encArgs);
+    primaryWantedGpu = hasGpuEnc(encArgs);
     const primaryVf = cudaFilter || videoFilter;
     let r = await runEncodePass(decodeArgs, encArgs, primaryVf, true, effThreads);
-    if (!encodeNonEmpty(r) && decodeArgs.length > 0 && hasGpuEnc(encArgs)) {
+    if (!encodeNonEmpty(r) && decodeArgs.length > 0 && primaryWantedGpu) {
       removeFileSafeSync(outputPath);
       r = await runEncodePass([], encArgs, videoFilter, true, effThreads);
     }
@@ -150,7 +160,10 @@ export async function renderSingleClip({
     removeFileSafeSync(outputPath);
     res = await withSlot(lp => {
       const th = lp?.ffmpegThreadsPerWorker || renderThreads;
-      return Promise.resolve(buildArgs(th, lp)).then(vArgs => runEncodePass([], vArgs, vf, useLoudnorm, th));
+      return Promise.resolve(buildArgs(th, lp)).then(vArgs => {
+        encoderUsed = codecOf(vArgs);
+        return runEncodePass([], vArgs, vf, useLoudnorm, th);
+      });
     });
     return checkOutput(res);
   };
@@ -161,16 +174,26 @@ export async function renderSingleClip({
     outputOk = await retryPass((th, lp) => resolveVideoEncoderArgs({ renderThreads: th, resourcePlan: lp }));
   }
   if (!outputOk && (decodeArgs.length > 0 || hasGpuEnc(encProbe))) {
-    outputOk = await retryPass(resolveCpuFallbackArgs);
+    const cpuOk = await retryPass(resolveCpuFallbackArgs);
+    if (cpuOk && primaryWantedGpu) {
+      fallbackWarnings.push(`Fell back from GPU (${codecOf(encProbe)}) to CPU (libx264) for clip compatibility.`);
+    }
+    outputOk = cpuOk;
   }
   if (!outputOk) {
     const safeFilter = buildVideoFilter({ isPortrait, reframeMode: isPortrait ? 'center_crop' : 'blur_fit', escapedAss, clipDuration: durationSec });
     outputOk = await retryPass(resolveCpuFallbackArgs, safeFilter, false);
+    if (outputOk) {
+      if (primaryWantedGpu) {
+        fallbackWarnings.push(`Fell back from GPU (${codecOf(encProbe)}) to CPU (libx264) for clip compatibility.`);
+      }
+      fallbackWarnings.push('Rendered using safe compatibility filter without loudnorm normalization.');
+    }
   }
   if (!outputOk) {
     removeFileSafeSync(outputPath);
     const verification = outputVerificationError?.message ? ` ${outputVerificationError.message}` : '';
     throw new Error(`FFmpeg render failed for clip ${clip.id}:${verification} ${res.stderr.slice(-500)}`.trim());
   }
-  return { verification: outputVerification };
+  return { verification: outputVerification, encoderUsed, fallbackWarnings: [...new Set(fallbackWarnings)] };
 }

@@ -23,6 +23,10 @@ export function serializeJob(row) {
     subtitle_style: row.subtitle_style || 'karaoke',
     show_hook_banner: row.show_hook_banner == null ? true : Boolean(row.show_hook_banner),
     auto_delete_source: Boolean(row.auto_delete_source),
+    whisper_model: row.whisper_model || null,
+    whisper_beam_size: row.whisper_beam_size == null ? null : Number(row.whisper_beam_size),
+    vocabulary_prompt: row.vocabulary_prompt || null,
+    source_language: row.source_language || null,
   };
 }
 

@@ -54,6 +54,8 @@ export function recordPublishTargetMetrics(db, {
       ctr_pct,
       viewer_rating,
       outcomeScale,
+      accountId: target.account_id,
+      platform: target.platform,
       notes: `publish:${target.platform}`,
     });
 

@@ -40,6 +40,19 @@ export function hashNormalizedText(text) {
   return crypto.createHash('sha256').update(normalizeCaptionForHash(text)).digest('hex');
 }
 
+export function computeClipRevisionHash(clip) {
+  const payload = [
+    String(clip?.status || 'pending'),
+    String(clip?.hook || ''),
+    String(clip?.caption || ''),
+    Number(clip?.start_sec ?? 0).toFixed(2),
+    Number(clip?.end_sec ?? 0).toFixed(2),
+    clip?.framing_x == null ? 'auto' : Number(clip.framing_x).toFixed(3),
+    String(clip?.render_checksum || ''),
+  ].join('|');
+  return crypto.createHash('sha256').update(payload).digest('hex');
+}
+
 export function isPrivacyPublic(platform, privacy) {
   const p = String(privacy || '').trim();
   if (platform === 'youtube') return p === 'public';

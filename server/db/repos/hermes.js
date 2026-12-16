@@ -4,14 +4,15 @@ import { serializeFeedback } from '../serializers.js';
 export function insertFeedbackRow(db, fb) {
   db.prepare(`
     INSERT INTO feedback (
-      id, clip_id, job_id, decision, views, retention_pct, ctr_pct,
+      id, clip_id, job_id, decision, source_kind, views, retention_pct, ctr_pct,
       viewer_rating, notes, tags_snapshot_json, hook_words, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     fb.id,
     fb.clip_id,
     fb.job_id,
     fb.decision,
+    fb.source_kind || (['approved', 'rejected'].includes(fb.decision) ? 'editorial' : 'platform_metrics'),
     fb.views ?? null,
     fb.retention_pct ?? null,
     fb.ctr_pct ?? null,
@@ -44,6 +45,41 @@ export function listHermesMemory(db) {
   return db.prepare('SELECT * FROM hermes_memory ORDER BY weight DESC').all();
 }
 
+export function saveWeightSnapshot(db, { label, trigger = 'auto', retain = 50 } = {}) {
+  const id = crypto.randomUUID();
+  const weights = listHermesMemory(db).map(r => ({
+    id: r.id, heuristic: r.heuristic, tag: r.tag, description: r.description,
+    weight: r.weight, confidence: r.confidence, sample_size: r.sample_size, observed_lift: r.observed_lift,
+  }));
+  const feedbackCount = db.prepare('SELECT COUNT(*) AS c FROM feedback').get().c;
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO hermes_weight_snapshots (id, label, trigger, weights_json, feedback_count, created_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run(id, String(label || 'Weight snapshot').slice(0, 120), trigger, JSON.stringify(weights), feedbackCount, now);
+  if (retain > 0) {
+    db.prepare(`
+      DELETE FROM hermes_weight_snapshots
+      WHERE id NOT IN (SELECT id FROM hermes_weight_snapshots ORDER BY created_at DESC LIMIT ?)
+    `).run(retain);
+  }
+  return { id, label, trigger, feedback_count: feedbackCount, created_at: now };
+}
+
+export function listWeightSnapshots(db, limit = 20) {
+  return db.prepare(
+    'SELECT id, label, trigger, feedback_count, created_at FROM hermes_weight_snapshots ORDER BY created_at DESC LIMIT ?'
+  ).all(limit);
+}
+
+export function getWeightSnapshot(db, id) {
+  const row = db.prepare('SELECT * FROM hermes_weight_snapshots WHERE id = ?').get(id);
+  if (!row) return null;
+  let weights = [];
+  try { weights = JSON.parse(row.weights_json || '[]'); } catch {}
+  return { ...row, weights };
+}
+
 export function listFeedbackEntries(db, limit = 200) {
   return db.prepare('SELECT * FROM feedback ORDER BY created_at DESC LIMIT ?').all(limit).map(serializeFeedback);
 }
@@ -71,6 +107,7 @@ export function getHermesOverview(db) {
   return {
     memory,
     runs,
+    snapshots: listWeightSnapshots(db, 15),
     metrics: {
       totalJobs: jobs.length,
       totalClips: clips.length,

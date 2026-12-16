@@ -45,9 +45,25 @@ function overlapsExcludedIntervals(cand, excludedIntervals = [], minGap = 6) {
 /**
  * Select distinct non-overlapping windows sorted best-first, stratifying long streams cleanly across buckets.
  */
+/** True when two windows overlap or share >72% key tokens within 180s (avoids repetitive back-to-back topics). */
+function hooksTooSimilar(a, b) {
+  if (Math.abs(Number(a.start_sec) - Number(b.start_sec)) > 180) return false;
+  const tok = item => new Set(
+    `${item.hook || ''} ${item.excerpt || ''}`.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(w => w.length >= 3)
+  );
+  const ta = tok(a);
+  const tb = tok(b);
+  if (ta.size < 4 || tb.size < 4) return false;
+  let inter = 0;
+  for (const w of ta) if (tb.has(w)) inter++;
+  const union = ta.size + tb.size - inter;
+  return union > 0 && inter / union >= 0.72;
+}
+
 export function dedupeRankedWindows(candidates, { count, minGap, allowNearDuplicates = false, excludedIntervals = [], durationSec = 0 }) {
   const available = (candidates || []).filter(c => !overlapsExcludedIntervals(c, excludedIntervals, minGap));
   available.sort((a, b) => b.score - a.score);
+  const conflicts = (pickedList, cand) => pickedList.some(p => windowsTooClose(p, cand, minGap) || (!allowNearDuplicates && hooksTooSimilar(p, cand)));
 
   const picked = [];
   if (durationSec > 1200 && count >= 12 && available.length > 0) {
@@ -55,7 +71,7 @@ export function dedupeRankedWindows(candidates, { count, minGap, allowNearDuplic
     const bucketBest = new Map();
     for (const cand of available) {
       const b = timelineBucketIndex(cand.start_sec, cand.end_sec, durationSec, bucketCount);
-      if (!bucketBest.has(b) && !picked.some(p => windowsTooClose(p, cand, minGap))) {
+      if (!bucketBest.has(b) && !conflicts(picked, cand)) {
         bucketBest.set(b, cand);
         picked.push(cand);
         if (picked.length >= count) break;
@@ -65,7 +81,7 @@ export function dedupeRankedWindows(candidates, { count, minGap, allowNearDuplic
 
   for (const cand of available) {
     if (picked.length >= count) break;
-    if (!picked.includes(cand) && !picked.some(p => windowsTooClose(p, cand, minGap))) {
+    if (!picked.includes(cand) && !conflicts(picked, cand)) {
       picked.push(cand);
     }
   }

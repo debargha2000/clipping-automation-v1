@@ -1,6 +1,6 @@
 {
   "name": "clipping-automation-v1",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Local clip automation: ingest VODs, transcribe, score, render vertical Shorts, and publish them to social accounts.",
   "license": "MIT",
   "private": true,
@@ -27,6 +27,7 @@
     "backup": "node scripts/backup-data.mjs",
     "restore": "node scripts/restore-data.mjs",
     "lint": "eslint .",
+    "audit": "npm audit --omit=dev",
     "preview": "vite preview",
     "test": "node --test tests/unit/*.test.js",
     "test:ui": "node --test tests/ui.test.js",

@@ -121,6 +121,12 @@ def transcribe(audio_path: str, output_path: str, model_name: str = "base", offs
         slice_segs: list = []
         try:
             tx_kwargs = {"beam_size": beam_size, "word_timestamps": True, "vad_filter": vad_filter, "condition_on_previous_text": False}
+            vocab_prompt = os.environ.get("CLIPSMITH_WHISPER_PROMPT", "").strip()
+            lang_hint = os.environ.get("CLIPSMITH_WHISPER_LANG", "").strip()
+            if vocab_prompt:
+                tx_kwargs["initial_prompt"] = vocab_prompt
+            if lang_hint and lang_hint.lower() != "auto":
+                tx_kwargs["language"] = lang_hint
             if vad_filter:
                 tx_kwargs["vad_parameters"] = {"min_silence_duration_ms": 450}
             if batched_model is not None and not using_cpu:

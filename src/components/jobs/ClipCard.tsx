@@ -86,6 +86,11 @@ export function ClipCard({
           {clip.tags.map(t => (
             <span key={t} className="chip bg-[#141821] text-[var(--color-ink-dim)] border border-[var(--color-line)]">#{t}</span>
           ))}
+          {clip.render_check?.encoderUsed && (
+            <span className="chip bg-[#101620] text-[var(--color-ink-mute)] border border-[var(--color-line)]" title={`Encoded with ${clip.render_check.encoderUsed}`}>
+              {clip.render_check.encoderUsed.replace('h264_', '').toUpperCase()}
+            </span>
+          )}
           <span className={`chip border ml-auto ${clipStatusBadgeClass(clip.status)}`}>{clip.status}</span>
         </div>
 

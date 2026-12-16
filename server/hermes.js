@@ -4,7 +4,9 @@ export {
   applyMemoryUpdatesToDb,
   buildHookFromText,
   computeFeedbackUpdates,
+  computeMetricBaseline,
   inferTagsFromText,
+  restoreHermesWeightSnapshot,
   scoreClipWithMemory,
   weightForTag,
 } from './hermes/memory.js';

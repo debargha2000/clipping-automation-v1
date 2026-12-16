@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, Captions, CheckCircle2, Cpu, Database, HardDrive, Loader2, Share2, Sparkles } from 'lucide-react';
+import { AlertTriangle, Captions, CheckCircle2, Cpu, Database, Download, HardDrive, Loader2, Share2, Sparkles } from 'lucide-react';
 import { LoadingCard, StatCard, StatusChip } from '../components/ui/Primitives';
 import { ErrorBanner } from '../components/ui/StatusBanner';
 import { usePolling } from '../hooks/usePolling';
@@ -70,12 +70,17 @@ export default function Setup() {
 
   return (
     <div className="space-y-10">
-      <section>
-        <div className="mono text-[10px] uppercase tracking-[0.25em] text-[var(--color-ink-mute)]">local full-stack diagnostics</div>
-        <h1 className="serif text-4xl mt-2">System &amp; Pipeline Status</h1>
-        <p className="text-[var(--color-ink-dim)] mt-3 max-w-2xl text-sm leading-relaxed">
-          All video ingestion, transcription, vertical reframing, subtitle burning, Hermes CLI selection, and ZIP packaging run locally on your machine with zero paid transcription APIs required.
-        </p>
+      <section className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <div className="mono text-[10px] uppercase tracking-[0.25em] text-[var(--color-ink-mute)]">local full-stack diagnostics</div>
+          <h1 className="serif text-4xl mt-2">System &amp; Pipeline Status</h1>
+          <p className="text-[var(--color-ink-dim)] mt-3 max-w-2xl text-sm leading-relaxed">
+            All video ingestion, transcription, vertical reframing, subtitle burning, Hermes CLI selection, and ZIP packaging run locally on your machine with zero paid transcription APIs required.
+          </p>
+        </div>
+        <a href="/api/diagnostics" className="btn btn-ghost text-xs">
+          <Download size={13} /> Diagnostic JSON
+        </a>
       </section>
 
       {err && <ErrorBanner message={err} />}

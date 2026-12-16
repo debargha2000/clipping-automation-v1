@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Loader2, RefreshCw, Sparkles } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Loader2, RefreshCw, RotateCcw, Sparkles } from 'lucide-react';
 import { HermesFeedbackLog, HermesMemoryTable, HermesRunsList } from '../components/hermes/HermesPanels';
 import { LoadingCard, StatCard, StatusChip } from '../components/ui/Primitives';
-import { ErrorBanner } from '../components/ui/StatusBanner';
+import { ErrorBanner, NoticeBanner } from '../components/ui/StatusBanner';
 import { usePolling } from '../hooks/usePolling';
-import { errMsg, fetchFeedback, fetchHermesData, type Feedback, type HermesData } from '../lib/api';
+import { errMsg, fetchFeedback, fetchHermesData, rollbackHermesWeightsRequest, type Feedback, type HermesData } from '../lib/api';
 
 export default function Hermes() {
   const [data, setData] = useState<HermesData | null>(null);
   const [feedback, setFeedback] = useState<Feedback[] | null>(null);
+  const [rollingBackId, setRollingBackId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
   const load = useCallback(async (forceRefresh = false) => {
@@ -27,6 +29,21 @@ export default function Hermes() {
 
   const pollHermes = useCallback(() => load(false), [load]);
   usePolling(pollHermes, Boolean(data?.cli?.probing), 3000);
+
+  async function handleRollback(snapshotId: string) {
+    setRollingBackId(snapshotId);
+    setNotice(null);
+    setErr(null);
+    try {
+      const res = await rollbackHermesWeightsRequest(snapshotId);
+      setNotice(`Restored ${res.restored} heuristic weight(s) from snapshot "${res.label}".`);
+      await load();
+    } catch (e: unknown) {
+      setErr(errMsg(e));
+    } finally {
+      setRollingBackId(null);
+    }
+  }
 
   if (err && !data) return <ErrorBanner message={err} />;
   if (!data) return <LoadingCard message="loading Hermes…" />;
@@ -67,8 +84,37 @@ export default function Hermes() {
         </div>
       </section>
 
+      {notice && <NoticeBanner message={notice} />}
+      {err && data && <ErrorBanner message={err} onDismiss={() => setErr(null)} />}
       <HermesRunsList runs={data.runs} />
       <HermesMemoryTable rows={data.memory} />
+      {data.snapshots && data.snapshots.length > 0 && (
+        <section className="card p-5 space-y-3">
+          <div className="mono text-[10px] uppercase tracking-[0.2em] text-[var(--color-ink-mute)]">
+            weight versioning &amp; safety rollback ({data.snapshots.length})
+          </div>
+          <div className="divide-y divide-[var(--color-line)] border border-[var(--color-line)] rounded-lg overflow-hidden text-xs">
+            {data.snapshots.slice(0, 8).map(snap => (
+              <div key={snap.id} className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 bg-[#0d1016]">
+                <div className="min-w-0">
+                  <div className="text-[var(--color-ink)] truncate">{snap.label}</div>
+                  <div className="mono text-[10px] text-[var(--color-ink-mute)]">
+                    {snap.trigger} · {snap.feedback_count} feedback rows · {new Date(snap.created_at).toLocaleString()}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-ghost text-xs py-1 px-2.5"
+                  disabled={rollingBackId === snap.id}
+                  onClick={() => { void handleRollback(snap.id); }}
+                >
+                  <RotateCcw size={12} /> {rollingBackId === snap.id ? 'Restoring…' : 'Rollback'}
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
       <HermesFeedbackLog feedback={feedback || []} />
 
       <section>

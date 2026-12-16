@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createDatabase, createJobRecord } from '../../server/db.js';
 import { assertPublicSourceUrl, isPrivateHostname, isPrivateIp } from '../../server/infra/url-guard.js';
-import { executeIngestStage } from '../../server/pipeline/stages/ingest.js';
+import { buildYtdlpDownloadArgs, executeIngestStage } from '../../server/pipeline/stages/ingest.js';
+import { downloadVodWithRecovery } from '../../server/pipeline/stages/ingest-download.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -96,5 +97,30 @@ test('ingest rejects loopback VOD URLs by default before any download attempt', 
     if (prevAllow === undefined) delete process.env.CLIPSMITH_ALLOW_PRIVATE_URLS;
     else process.env.CLIPSMITH_ALLOW_PRIVATE_URLS = prevAllow;
     fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
+test('buildYtdlpDownloadArgs uses valid yt-dlp flags and downloadVodWithRecovery blocks private resolved URLs', async () => {
+  const args = buildYtdlpDownloadArgs({ url: 'https://example.com/vod.mp4', jobDir: os.tmpdir(), maxHeight: 720 });
+  assert.ok(args.includes('--no-playlist'));
+  assert.equal(args.includes('--proto'), false);
+  assert.equal(args.includes('--proto-redir'), false);
+
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clipsmith-dl-ssrf-'));
+  try {
+    for (const badUrl of ['http://127.0.0.1/secret.mp4', 'file:///etc/passwd']) {
+      await assert.rejects(
+        () => downloadVodWithRecovery({
+          ytdlp: 'yt-dlp', ffmpeg: null, streamUrl: 'https://example.com/vod', jobDir: tmpDir,
+          srcSigPath: path.join(tmpDir, 'signals.json'), maxHeight: 720, maxFilesizeMb: 0,
+          idleTimeoutMs: 5000, jsRuntimeArgs: [], act: {}, registerChild: () => {}, report: () => {},
+          allowPrivateUrls: false,
+          runCmd: async () => ({ code: 0, stdout: JSON.stringify({ is_live: false, requested_formats: [{ url: badUrl }] }), stderr: '' }),
+        }),
+        /Blocked|Unsupported URL scheme/,
+      );
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });

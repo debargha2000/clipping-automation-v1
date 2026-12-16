@@ -77,6 +77,8 @@ export function evaluateScoringCase(caseData, memory, { signalWeights = null, ho
   });
 
   return {
+    preset: validated.preset,
+    language: String(caseData.language || 'unknown'),
     hotspots: profile.hotspots.length,
     hotspotPeakErrorsSec,
     selection: evaluateWindows(validated.goldenWindows, predicted),
@@ -87,4 +89,25 @@ export function evaluateScoringCase(caseData, memory, { signalWeights = null, ho
       hook: normalizeHookText(c.hook || ''),
     })),
   };
+}
+
+export function summarizeScoringByGroup(outcomes, key = 'preset') {
+  const buckets = new Map();
+  for (const o of outcomes || []) {
+    if (!o?.selection) continue;
+    const k = String(o[key] || 'unknown');
+    const b = buckets.get(k) || { group: k, cases: 0, precisionSum: 0, recallSum: 0, f1Sum: 0 };
+    b.cases++;
+    b.precisionSum += Number(o.selection.precision || 0);
+    b.recallSum += Number(o.selection.recall || 0);
+    b.f1Sum += Number(o.selection.f1 || 0);
+    buckets.set(k, b);
+  }
+  return [...buckets.values()].map(b => ({
+    [key]: b.group,
+    cases: b.cases,
+    meanPrecision: Number((b.precisionSum / b.cases).toFixed(4)),
+    meanRecall: Number((b.recallSum / b.cases).toFixed(4)),
+    meanF1: Number((b.f1Sum / b.cases).toFixed(4)),
+  }));
 }

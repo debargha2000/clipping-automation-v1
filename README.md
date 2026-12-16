@@ -9,7 +9,7 @@ Approving/rejecting clips, editing trims/horizontal framing, and syncing or ente
 post-publish metrics trains the heuristic memory weights in SQLite; re-scoring
 re-ranks clips with the updated weights. Clip identity (and its feedback history)
 is preserved across re-scores of the same window. See [CHANGELOG.md](CHANGELOG.md)
-for release history (`v3.0.0`).
+for release history (`v3.1.0`).
 
 ## Requirements
 
@@ -56,9 +56,10 @@ Connect platforms once, then publish clips from any job without manual exports.
 ```bash
 npm test          # unit tests (SQLite, scoring, subtitles, signals, HTTP security)
 npm run test:ui   # headless Chrome DOM smoke test across all routes
-npm run test:e2e  # Windows-only end-to-end (PowerShell speech synthesis)
+npm run test:e2e  # cross-platform speech synthesis + full pipeline (Windows SAPI / macOS say / Linux espeak-ng)
 npm run test:all  # runs unit, UI, and E2E suites
 npm run lint
+npm run audit
 npx tsc -b
 ```
 
@@ -120,7 +121,8 @@ ClipSmith v3 includes an automated batch publisher for distributing rendered cli
 - **Supported platforms:** **YouTube Shorts** (`youtube.upload`, `youtube.readonly`), **Instagram Reels** (Instagram Professional account linked to a Facebook Page, requires public HTTPS S3/R2 staging), **Facebook Reels** (Pages), and **TikTok Direct Post** (`FILE_UPLOAD` chunked transfer or `PULL_FROM_URL`).
 - **Encrypted Credential Vault:** OAuth 2.0 PKCE tokens are encrypted with AES-256-GCM (`CLIPSMITH_SOCIAL_KEY` or `%LOCALAPPDATA%\ClipSmith\social-vault.key` on Windows), refreshed with in-flight deduplication, and redacted from error logs and API responses.
 - **In-App OAuth Checklist & Fan-Out Matrix:** `/social` displays per-platform credential status, exact copyable callback URLs, quota meters, and per-account caption/hashtag/spacing templates (enforcing distinct normalized captions per clip across accounts). `/jobs/:id` provides a clip-by-account **Publish Matrix** with dry-run scheduling before queueing.
-- **Safety Lock & Rate Governance:** `CLIPSMITH_SOCIAL_ENABLED=1` activates the queue dispatcher; `CLIPSMITH_SOCIAL_PRIVACY_LOCK=1` (default) clamps uploads to `private` / `unlisted` / `UNPUBLISHED` / `SELF_ONLY` until explicitly set to `0`. Enforces per-platform 24h rolling and YouTube PT-midnight safety caps, minimum inter-post spacing, crash recovery, pre-retry remote verification dedupe, and automatic 4-hour S3/R2 TTL pruning (`CLIPSMITH_SOCIAL_S3_TTL_HOURS`).
+- **Safety Lock & Rate Governance:** `CLIPSMITH_SOCIAL_ENABLED=1` activates the queue dispatcher; `CLIPSMITH_SOCIAL_PRIVACY_LOCK=1` (default) clamps uploads to `private` / `unlisted` / `UNPUBLISHED` / `SELF_ONLY` until explicitly set to `0` (triggering a persistent warning banner across pages). Every queued target binds `clip_revision_hash` so rejected or edited clips pause as `APPROVAL_STALE`, distinguishes configured safety caps from live provider probes in `/social`, verifies remote container state before retrying IG publishes, and enforces 24h/PT-midnight spacing + 4-hour S3/R2 TTL pruning (`CLIPSMITH_SOCIAL_S3_TTL_HOURS`).
+- **Diagnostics & Release Gate:** `/setup` and `/jobs/:id` offer one-click redacted JSON diagnostic exports (`/api/diagnostics`, `/api/jobs/:id/diagnostics`); see [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) before unlocking public publishing.
 - **Post-Publish Analytics Sync:** Click **Sync stats** in `/publish` (or wait for the 4-hour periodic sync / enter metrics manually in the target inspector) to pull views, likes, comments, and shares from YouTube, Instagram, and Facebook into `publish_metrics` (`source = 'api_sync'`) and feed them back into `hermes_memory`. *(TikTok remains manual unless `video.list` scope is added and approved.)*
 
 Multi-user accounts and per-user server isolation are **not** implemented — those need explicit product decisions rather than single-operator defaults.

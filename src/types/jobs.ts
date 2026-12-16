@@ -37,6 +37,8 @@ export type Job = {
   subtitle_style?: SubtitleStyle;
   show_hook_banner?: boolean;
   auto_delete_source?: boolean;
+  vocabulary_prompt?: string | null;
+  source_language?: string | null;
   status: JobStatus;
   current_stage: string;
   error_message: string | null;
@@ -101,6 +103,7 @@ export type Clip = {
   render_url: string | null;
   render_check?: {
     verifiedAt?: string;
+    encoderUsed?: string | null;
     width?: number;
     height?: number;
     durationSec?: number;

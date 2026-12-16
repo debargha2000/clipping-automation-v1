@@ -8,7 +8,7 @@ import {
 import { computeFileSha256 } from '../infra/fs-cache.js';
 import { getConnector } from './connectors/index.js';
 import { isCancellationPending, isCancellationRetryBlocked, markPublishCancelled, settlePublishCancellation } from './cancel.js';
-import { applyPublishResult } from './publish-outcome.js';
+import { applyPublishResult, checkPublishApprovalFreshness } from './publish-outcome.js';
 import { classifyProviderFailure } from './http-client.js';
 import { refreshProviderAccessToken } from './oauth-providers.js';
 import { canDispatchTargetNow } from './scheduler.js';
@@ -95,6 +95,8 @@ export async function executePublishTarget(db, targetId, { isCancelled = null } 
   if (!clip.render_path || clip.render_status !== 'rendered' || !fs.existsSync(clip.render_path)) {
     return updatePublishTarget(db, targetId, { status: 'dead_letter', last_error: 'Clip has no intact rendered MP4 on disk.' });
   }
+  const staleApproval = checkPublishApprovalFreshness(db, target, clip);
+  if (staleApproval) return staleApproval;
   if (clip.render_checksum) {
     const actualHash = await computeFileSha256(clip.render_path);
     if (actualHash !== clip.render_checksum) {
@@ -128,6 +130,11 @@ export async function executePublishTarget(db, targetId, { isCancelled = null } 
           status: 'paused', locked_until: null, last_error_code: 'RECONCILIATION_REQUIRED',
           last_error: 'The provider may have accepted this post, but its remote state could not be verified. Check the account before retrying.',
         });
+      }
+      if (existing.containerExpired && latestTarget.options?.container_id) {
+        const nextOpts = { ...latestTarget.options };
+        delete nextOpts.container_id;
+        latestTarget = updatePublishTarget(db, targetId, { options_json: nextOpts });
       }
       if (existing.exists && existing.published !== false) {
         recordAttempt({ phase: 'verify', started_at: preAt, finished_at: new Date().toISOString(), http_status: 200, outcome: 'deduped', container_id: existing.remoteId });

@@ -1,5 +1,23 @@
 import { getPublishTarget, updatePublishTarget, updateSocialAccountStatus } from '../db/repositories.js';
 import { isCancellationPending } from './cancel.js';
+import { computeClipRevisionHash } from './templates.js';
+
+export function checkPublishApprovalFreshness(db, target, clip) {
+  if (!clip) return null;
+  if (clip.status === 'rejected') {
+    return updatePublishTarget(db, target.id, {
+      status: 'paused', locked_until: null, last_error_code: 'APPROVAL_STALE',
+      last_error: 'Clip was rejected after scheduling; re-approve and retry before publishing.',
+    });
+  }
+  if (target.clip_revision_hash && computeClipRevisionHash(clip) !== target.clip_revision_hash) {
+    return updatePublishTarget(db, target.id, {
+      status: 'paused', locked_until: null, last_error_code: 'APPROVAL_STALE',
+      last_error: 'Clip trim, captions, framing, or rendered file changed after scheduling; review and retry.',
+    });
+  }
+  return null;
+}
 
 export function applyPublishResult(db, { targetId, account, result, publishedAt }) {
   const status = result.status || 'published';

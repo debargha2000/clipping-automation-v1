@@ -556,6 +556,31 @@ test('GPU acceleration: adaptive NVENC profiles, CUDA scale/preview args, portra
     const gridJpg = path.join(tmpDir, 'grid.jpg');
     const generated = await generateKeyframeGrid(portraitSrc, [0.5, 1.5, 2.5], gridJpg);
     assert.ok(generated && fs.existsSync(gridJpg) && fs.statSync(gridJpg).size > 2000);
+
+    // Multi-audio + rotation metadata edge-case source must still render crisp 1080x1920 MP4
+    const multiSrc = path.join(tmpDir, 'multi_rotated.mp4');
+    const mkMulti = await runProcess(ffmpeg, [
+      '-y',
+      '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30:duration=4',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:duration=4',
+      '-f', 'lavfi', '-i', 'sine=frequency=880:duration=4',
+      '-map', '0:v:0', '-map', '1:a:0', '-map', '2:a:0',
+      '-metadata:s:v:0', 'rotate=90',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac',
+      multiSrc,
+    ]);
+    assert.equal(mkMulti.code, 0);
+    const multiOut = path.join(tmpDir, 'multi_out.mp4');
+    const multiRes = await renderSingleClip({
+      sourcePath: multiSrc,
+      clip: { id: 'edge-multi-rot', start_sec: 0, end_sec: 3 },
+      outputPath: multiOut,
+      subtitlePath: assPath,
+      videoWidth: 1280,
+      videoHeight: 720,
+      reframeMode: 'blur_fit',
+    });
+    assert.ok(multiRes.verification.ok && multiRes.encoderUsed);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

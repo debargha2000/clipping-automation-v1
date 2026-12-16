@@ -12,7 +12,7 @@ import { recordPublishTargetMetrics, syncPublishedTargetMetrics } from '../../so
 import { processDuePublishTargets } from '../../social/queue.js';
 import { planBatchFanout } from '../../social/scheduler.js';
 import { isCancellationRetryBlocked, requestPublishCancellation } from '../../social/cancel.js';
-import { hashNormalizedText, resolveSafePrivacy } from '../../social/templates.js';
+import { hashNormalizedText, resolveSafePrivacy, computeClipRevisionHash } from '../../social/templates.js';
 import { cleanupStagedObjectIfUnused } from '../../social/upload.js';
 import { BadRequestError, isHttpError, NotFoundError } from '../errors.js';
 import { readJsonBody, sendJson } from '../io.js';
@@ -118,6 +118,7 @@ export async function handlePublishRoutes({ req, res, reqUrl, pathname, db, disa
         rendered_title: String(item.rendered_title || clip.hook || '').slice(0, 150),
         rendered_caption: caption.slice(0, 5000),
         caption_hash: capHash,
+        clip_revision_hash: computeClipRevisionHash(clip),
         scheduled_at: item.scheduled_at || new Date().toISOString(),
         options: { ...(item.options || {}), privacy: safePriv },
       });

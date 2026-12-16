@@ -125,6 +125,12 @@ export function parseCreateJobInput(body, dirs) {
   const subtitleStyle = body.subtitle_style || 'karaoke';
   const showHookBanner = body.show_hook_banner !== false;
   const autoDeleteSource = body.auto_delete_source === true;
+  const rawLang = body.source_language ? String(body.source_language).trim().toLowerCase() : '';
+  const sourceLanguage = rawLang && rawLang !== 'auto' ? rawLang.slice(0, 12) : null;
+  if (sourceLanguage && !/^[a-z]{2,8}(?:-[a-z0-9]{1,8})?$/i.test(sourceLanguage)) {
+    throw new BadRequestError(`Invalid source_language "${body.source_language}".`);
+  }
+  const vocabularyPrompt = body.vocabulary_prompt ? String(body.vocabulary_prompt).trim().slice(0, 500) || null : null;
 
   if (!VALID_PRESETS.has(preset)) throw new BadRequestError(`Invalid preset "${preset}".`);
   if (!VALID_REFRAMES.has(reframeMode)) throw new BadRequestError(`Invalid reframe_mode "${reframeMode}".`);
@@ -171,6 +177,8 @@ export function parseCreateJobInput(body, dirs) {
     subtitle_style: subtitleStyle,
     show_hook_banner: showHookBanner,
     auto_delete_source: autoDeleteSource,
+    vocabulary_prompt: vocabularyPrompt,
+    source_language: sourceLanguage,
     target_count: targetCount,
   };
 }

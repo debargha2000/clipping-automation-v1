@@ -32,8 +32,14 @@ if (storageCfg.archiveRetentionDays > 0 || storageCfg.tempRetentionHours > 0) {
   const pruneTimer = setTimeout(() => {
     try {
       const { jobsDir } = getDataDirs();
+      const protectedJobIds = new Set(
+        db.prepare("SELECT id FROM jobs WHERE status IN ('queued', 'processing', 'paused')").all().map(r => r.id)
+      );
       const archives = pruneJobArchives(jobsDir, { retentionMs: storageCfg.archiveRetentionDays * 86_400_000 });
-      const temps = pruneStaleTempFiles(jobsDir, { maxAgeMs: storageCfg.tempRetentionHours * 3_600_000 });
+      const temps = pruneStaleTempFiles(jobsDir, {
+        maxAgeMs: storageCfg.tempRetentionHours * 3_600_000,
+        protectedJobIds,
+      });
       if (archives.removedDirs > 0 || temps.removedFiles > 0) {
         console.log(`[clipsmith] Storage pruning removed ${archives.removedDirs} archive dir(s) and ${temps.removedFiles} stale temp file(s).`);
       }
