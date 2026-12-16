@@ -66,7 +66,7 @@ export async function handleClipPreviewAndTriageRoutes({ req, res, pathname, db 
       ], { timeoutMs: 30_000 });
 
       let resEnc = await encodePreview(dArgs, vArgs, useCudaZeroCopy);
-      if ((resEnc.code !== 0 || !fs.existsSync(tmpPreview) || fs.statSync(tmpPreview).size === 0) && (dArgs.length > 0 || useCudaZeroCopy)) {
+      if ((resEnc.code !== 0 || !fs.existsSync(tmpPreview) || fs.statSync(tmpPreview).size === 0) && (!vArgs.includes('libx264') || dArgs.length > 0 || useCudaZeroCopy)) {
         removeFileDeferred(tmpPreview);
         resEnc = await encodePreview([], resolveCpuFallbackArgs(2), false);
       }

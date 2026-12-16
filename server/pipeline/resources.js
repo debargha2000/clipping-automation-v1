@@ -50,6 +50,8 @@ export async function probeHardwareCapabilities({ force = false } = {}) {
     const encoders = [];
     let hasScaleCuda = false;
     let hasNvenc = false;
+    let hasAmf = false;
+    let hasQsv = false;
     let hasCudaDecode = false;
     if (ffmpeg) {
       try {
@@ -62,17 +64,22 @@ export async function probeHardwareCapabilities({ force = false } = {}) {
         if (enc.code === 0) encoders.push(...['h264_nvenc', 'h264_amf', 'h264_qsv', 'h264_mf'].filter(n => enc.stdout.includes(n)));
         if (flt.code === 0) hasScaleCuda = /\bscale_cuda\b/.test(flt.stdout);
         if (force || _ffmpegGpuProbe?.bin !== ffmpeg) {
-          const [nvProbe, cuProbe] = await Promise.all([
-            encoders.includes('h264_nvenc')
-              ? runProcess(ffmpeg, ['-hide_banner', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=256x256:duration=0.1', '-frames:v', '1', '-c:v', 'h264_nvenc', '-preset', 'p4', '-f', 'null', '-'], { timeoutMs: 6000 }).catch(() => ({ code: 1 }))
-              : { code: 1 },
+          const probeEnc = (codec, extra = []) => (encoders.includes(codec)
+            ? runProcess(ffmpeg, ['-hide_banner', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=256x256:duration=0.1', '-frames:v', '1', '-c:v', codec, ...extra, '-f', 'null', '-'], { timeoutMs: 6000 }).then(r => r.code === 0).catch(() => false)
+            : Promise.resolve(false));
+          const [nvenc, amf, qsv, cuda] = await Promise.all([
+            probeEnc('h264_nvenc', ['-preset', 'p4']),
+            probeEnc('h264_amf'),
+            probeEnc('h264_qsv'),
             hwaccels.includes('cuda')
-              ? runProcess(ffmpeg, ['-hide_banner', '-v', 'error', '-init_hw_device', 'cuda=cu:0', '-f', 'lavfi', '-i', 'nullsrc=s=64x64:d=0.05', '-frames:v', '1', '-f', 'null', '-'], { timeoutMs: 6000 }).catch(() => ({ code: 1 }))
-              : { code: 1 },
+              ? runProcess(ffmpeg, ['-hide_banner', '-v', 'error', '-init_hw_device', 'cuda=cu:0', '-f', 'lavfi', '-i', 'nullsrc=s=64x64:d=0.05', '-frames:v', '1', '-f', 'null', '-'], { timeoutMs: 6000 }).then(r => r.code === 0).catch(() => false)
+              : Promise.resolve(false),
           ]);
-          _ffmpegGpuProbe = { bin: ffmpeg, nvenc: nvProbe.code === 0, cuda: cuProbe.code === 0 };
+          _ffmpegGpuProbe = { bin: ffmpeg, nvenc, amf, qsv, cuda };
         }
         hasNvenc = Boolean(_ffmpegGpuProbe?.nvenc);
+        hasAmf = Boolean(_ffmpegGpuProbe?.amf);
+        hasQsv = Boolean(_ffmpegGpuProbe?.qsv);
         hasCudaDecode = Boolean(_ffmpegGpuProbe?.cuda);
         hasScaleCuda = hasScaleCuda && hasCudaDecode;
       } catch {
@@ -81,18 +88,8 @@ export async function probeHardwareCapabilities({ force = false } = {}) {
     }
 
     const data = {
-      gpuName,
-      vramTotalMb,
-      vramFreeMb,
-      gpuUtilPct,
-      encoderUtilPct,
-      hasCudaDecode,
-      hasScaleCuda,
-      hasNvenc,
-      hasAmf: encoders.includes('h264_amf'),
-      hasQsv: encoders.includes('h264_qsv'),
-      encoders,
-      hwaccels,
+      gpuName, vramTotalMb, vramFreeMb, gpuUtilPct, encoderUtilPct,
+      hasCudaDecode, hasScaleCuda, hasNvenc, hasAmf, hasQsv, encoders, hwaccels,
     };
     _hwCache = { ts: Date.now(), data };
     return data;
