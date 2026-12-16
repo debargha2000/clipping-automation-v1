@@ -88,22 +88,23 @@ export default function Setup() {
 
       {health && (
         <section className="grid md:grid-cols-2 gap-4">
-          {checks.map(c => {
+          {checks.map((c, idx) => {
             const probing = 'probing' in c && Boolean(c.probing);
             const tone = probing ? 'cyan' : c.ok ? 'accent' : 'warn';
+            const spanLast = checks.length % 2 === 1 && idx === checks.length - 1 ? 'md:col-span-2' : '';
             return (
-              <div key={c.title} className="card p-5">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <c.icon size={16} className={probing ? 'text-[var(--color-accent-2)]' : c.ok ? 'text-[var(--color-accent)]' : 'text-[var(--color-warn)]'} />
-                    <div className="text-[var(--color-ink)]">{c.title}</div>
+              <div key={c.title} className={`card p-5 min-w-0 ${spanLast}`.trim()}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <c.icon size={16} className={`shrink-0 ${probing ? 'text-[var(--color-accent-2)]' : c.ok ? 'text-[var(--color-accent)]' : 'text-[var(--color-warn)]'}`} />
+                    <div className="text-[var(--color-ink)] break-words">{c.title}</div>
                   </div>
-                  <StatusChip tone={tone}>
+                  <StatusChip tone={tone} className="shrink-0">
                     {probing ? <Loader2 size={11} className="animate-spin" /> : c.ok ? <CheckCircle2 size={11} /> : <AlertTriangle size={11} />}
                     {probing ? 'checking' : c.ok ? 'ready' : 'unavailable'}
                   </StatusChip>
                 </div>
-                <div className="text-sm text-[var(--color-ink-dim)] mt-2 leading-relaxed">{c.detail}</div>
+                <div className="text-sm text-[var(--color-ink-dim)] mt-2 leading-relaxed break-words">{c.detail}</div>
               </div>
             );
           })}

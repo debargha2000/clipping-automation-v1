@@ -16,7 +16,7 @@ function TrimBoundInput({
     <div>
       <div className="mono text-[10px] uppercase tracking-widest text-[var(--color-ink-mute)] mb-1">{label}</div>
       <div className="flex items-center gap-1">
-        <button type="button" className="btn btn-ghost text-[10px] px-1.5 py-1" onClick={() => onChange(clamp(value - 1))}>-1s</button>
+        <button type="button" className="btn btn-ghost text-[10px] px-1.5 py-1 shrink-0" onClick={() => onChange(clamp(value - 1))}>-1s</button>
         <input
           type="number"
           step="0.2"
@@ -26,7 +26,7 @@ function TrimBoundInput({
           onChange={e => onChange(clamp(Number(e.target.value) || 0))}
           className="inp py-1 px-1.5 text-xs flex-1 min-w-0"
         />
-        <button type="button" className="btn btn-ghost text-[10px] px-1.5 py-1" onClick={() => onChange(clamp(value + 1))}>+1s</button>
+        <button type="button" className="btn btn-ghost text-[10px] px-1.5 py-1 shrink-0" onClick={() => onChange(clamp(value + 1))}>+1s</button>
       </div>
     </div>
   );

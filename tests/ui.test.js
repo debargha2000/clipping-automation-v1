@@ -291,6 +291,67 @@ test('Headless browser DOM smoke test across all SPA routes and interactive time
     const pubText = await waitForText(cdp, 'Publish Queue');
     assert.ok((pubText.includes('Global pause') || pubText.includes('Resume fleet')) && pubText.includes('Sync stats'));
 
+    // 7. Multi-viewport layout checks: zero horizontal overflow across 1440px, 768px, 390px + mobile nav & ClipCard badge clearance
+    const viewports = [
+      { name: 'desktop', width: 1440, height: 900 },
+      { name: 'tablet', width: 768, height: 900 },
+      { name: 'mobile', width: 390, height: 844 },
+    ];
+    const routes = [
+      { path: '/', marker: 'Turn a video or stream' },
+      { path: '/new', marker: 'New clip batch job' },
+      { path: `/jobs/${bundle.job.id}`, marker: 'Candidate Clips' },
+      { path: '/hermes', marker: 'Learned heuristics' },
+      { path: '/setup', marker: 'System & Pipeline Status' },
+      { path: '/social', marker: 'Connected Accounts' },
+      { path: '/publish', marker: 'Publish Queue' },
+    ];
+    for (const vp of viewports) {
+      await cdp.send('Emulation.setDeviceMetricsOverride', {
+        width: vp.width, height: vp.height, deviceScaleFactor: 1, mobile: vp.width < 768,
+      });
+      for (const route of routes) {
+        await cdp.send('Page.navigate', { url: `${base}${route.path}` });
+        await waitForText(cdp, route.marker);
+        const evalRes = await cdp.send('Runtime.evaluate', {
+          expression: `(() => {
+            const overflow = document.documentElement.scrollWidth - window.innerWidth;
+            const culprits = overflow > 1
+              ? Array.from(document.querySelectorAll('body *'))
+                  .filter(el => el.getBoundingClientRect().right > window.innerWidth + 1)
+                  .slice(0, 5)
+                  .map(el => el.tagName + '.' + String(el.className || '').slice(0, 40) + '@' + Math.round(el.getBoundingClientRect().right))
+              : [];
+            const mobNav = document.querySelector('[aria-label="Compact navigation"]');
+            const mobH = mobNav ? mobNav.getBoundingClientRect().height : 0;
+            const cards = Array.from(document.querySelectorAll('svg[viewBox="0 0 48 48"]')).map(ring => {
+              const pane = ring.closest('.overflow-hidden');
+              const ringRect = ring.getBoundingClientRect();
+              const topBar = pane?.querySelector('.left-3.right-16')?.getBoundingClientRect();
+              const bodyBox = pane?.querySelector('.my-auto')?.getBoundingClientRect();
+              return {
+                ringLeft: ringRect.left,
+                barRight: topBar ? topBar.right : 0,
+                barBottom: topBar ? topBar.bottom : 0,
+                bodyTop: bodyBox ? bodyBox.top : 99999,
+              };
+            });
+            return { overflow, culprits, mobH, cards };
+          })()`,
+          returnByValue: true,
+        });
+        const metrics = evalRes?.result?.value;
+        assert.ok(metrics.overflow <= 1, `${vp.name} ${route.path} overflowed horizontally by ${metrics.overflow}px (${metrics.culprits.join(', ')})`);
+        if (vp.width < 1024) {
+          assert.ok(metrics.mobH >= 24, `Compact navigation must be visible at ${vp.width}px on ${route.path}`);
+        }
+        for (const c of metrics.cards) {
+          assert.ok(c.barRight <= c.ringLeft + 1, `${vp.name} ClipCard top chip collided with ScoreRing (${c.barRight} > ${c.ringLeft})`);
+          assert.ok(c.bodyTop >= c.barBottom - 1, `${vp.name} ClipCard overlay text collided with top badge (${c.bodyTop} < ${c.barBottom})`);
+        }
+      }
+    }
+
     assert.equal(cdp.exceptions.length, 0, `Unexpected browser JS exceptions: ${cdp.exceptions.join('; ')}`);
   } finally {
     cdp?.close();

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Loader2, X } from 'lucide-react';
 import { errMsg, updateAccountTemplateRequest, type SocialAccount } from '../../lib/api';
 import { Field } from '../ui/Field';
+import { ModalDialog } from '../ui/Primitives';
 import { ErrorBanner } from '../ui/StatusBanner';
 
 export function AccountTemplateModal({
@@ -68,14 +69,14 @@ export function AccountTemplateModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-      <form onSubmit={submit} className="card max-w-lg w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between">
-          <div>
+    <ModalDialog maxWidth="max-w-lg" onClose={onClose}>
+      <form onSubmit={submit} className="space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
             <div className="mono text-[10px] uppercase tracking-[0.2em] text-[var(--color-ink-mute)]">{account.platform} template</div>
-            <h2 className="serif text-2xl">{account.handle || account.display_name}</h2>
+            <h2 className="serif text-2xl truncate">{account.handle || account.display_name}</h2>
           </div>
-          <button type="button" className="btn btn-ghost p-2" onClick={onClose}><X size={16} /></button>
+          <button type="button" className="btn btn-ghost p-2 shrink-0" onClick={onClose}><X size={16} /></button>
         </div>
         {err && <ErrorBanner message={err} />}
 
@@ -91,7 +92,7 @@ export function AccountTemplateModal({
         <Field label="Source attribution / credit line">
           <input className="inp text-sm" value={attribution} onChange={e => setAttribution(e.target.value)} placeholder="Original stream by Creator" />
         </Field>
-        <div className="grid grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <Field label="Privacy">
             <select className="inp text-xs" value={privacy} onChange={e => setPrivacy(e.target.value)}>
               {allowedPrivacies.map(p => <option key={p} value={p}>{p}</option>)}
@@ -109,7 +110,7 @@ export function AccountTemplateModal({
             CLIPSMITH_SOCIAL_PRIVACY_LOCK=1 is active: public options are clamped to private/unlisted/SELF_ONLY when scheduling.
           </div>
         )}
-        <div className="flex items-center gap-6 text-xs text-[var(--color-ink-dim)]">
+        <div className="flex flex-wrap items-center gap-4 sm:gap-6 text-xs text-[var(--color-ink-dim)]">
           <label className="flex items-center gap-2 cursor-pointer">
             <input type="checkbox" checked={active} onChange={e => setActive(e.target.checked)} /> Include in batch matrix
           </label>
@@ -126,6 +127,6 @@ export function AccountTemplateModal({
           </button>
         </div>
       </form>
-    </div>
+    </ModalDialog>
   );
 }

@@ -61,20 +61,20 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="space-y-10">
-      <section className="relative overflow-hidden card noise p-8 md:p-10">
+    <div className="space-y-8 sm:space-y-10">
+      <section className="relative overflow-hidden card noise p-6 sm:p-8 md:p-10">
         <div className="grid-tex absolute inset-0 opacity-40 pointer-events-none" />
-        <div className="relative grid md:grid-cols-[1.4fr,1fr] gap-10 items-center">
-          <div>
+        <div className="relative grid lg:grid-cols-[1.35fr,1fr] gap-8 lg:gap-10 items-center">
+          <div className="min-w-0">
             <div className="mono text-[10px] uppercase tracking-[0.25em] text-[var(--color-ink-mute)] mb-4">
               <span className="pulse-dot" />
               local worker active · sqlite persisted · {health?.hermes?.healthy ? `hermes cli (${health.hermes.model || 'ready'})` : 'hermes fallback ready'}
             </div>
-            <h1 className="serif text-5xl md:text-6xl leading-[1.05] text-[var(--color-ink)]">
+            <h1 className="serif text-4xl sm:text-5xl md:text-6xl leading-[1.05] text-[var(--color-ink)]">
               Turn a <span className="italic text-[var(--color-accent)]">video or stream</span>
               <br />into vertical Shorts.
             </h1>
-            <p className="mt-5 text-[var(--color-ink-dim)] max-w-xl leading-relaxed">
+            <p className="mt-5 text-[var(--color-ink-dim)] max-w-xl leading-relaxed text-sm sm:text-base">
               Submit a local recording or authorized VOD URL. ClipSmith extracts audio with FFmpeg, transcribes via local <span className="text-[var(--color-ink)]">faster-whisper</span>, selects moments with <span className="text-[var(--color-ink)]">Hermes Agent</span>, burns captions, and renders playable 9:16 MP4s.
             </p>
             <div className="mt-6 flex flex-wrap gap-3">
@@ -83,22 +83,22 @@ export default function Dashboard() {
             </div>
           </div>
 
-          <div className="relative">
+          <div className="relative min-w-0">
             <div className="card bg-[var(--color-panel-2)] p-5">
               <div className="flex items-center justify-between">
                 <div className="mono text-[10px] uppercase tracking-widest text-[var(--color-ink-mute)]">Hermes signal</div>
                 <Sparkles size={14} className="text-[var(--color-accent)]" />
               </div>
-              <div className="mt-4 grid grid-cols-3 gap-4">
+              <div className="mt-4 grid grid-cols-3 gap-3 sm:gap-4">
                 <StatCard variant="inline" label="heuristics" value={hermes?.memory?.length ?? '–'} />
                 <StatCard variant="inline" label="feedback pts" value={hermes?.metrics?.totalFeedback ?? '–'} />
                 <StatCard variant="inline" label="rendered mp4s" value={hermes?.metrics?.renderedClips ?? '–'} />
               </div>
               <div className="mt-5 border-t border-[var(--color-line)] pt-4 space-y-2 max-h-[180px] overflow-auto pr-2">
                 {(hermes?.memory || []).slice(0, 5).map((m: HermesRow) => (
-                  <div key={m.id} className="flex items-center justify-between text-xs">
-                    <span className="mono text-[var(--color-ink-dim)]">{m.tag}</span>
-                    <span className={`mono ${m.weight >= 1.0 ? 'text-[var(--color-accent)]' : 'text-[var(--color-danger)]'}`}>
+                  <div key={m.id} className="flex items-center justify-between gap-2 text-xs">
+                    <span className="mono text-[var(--color-ink-dim)] truncate">{m.tag}</span>
+                    <span className={`mono shrink-0 ${m.weight >= 1.0 ? 'text-[var(--color-accent)]' : 'text-[var(--color-danger)]'}`}>
                       {formatWeightDeltaPct(m.weight)}
                     </span>
                   </div>
@@ -113,12 +113,12 @@ export default function Dashboard() {
       </section>
 
       <section>
-        <div className="flex items-end justify-between mb-5">
-          <div>
+        <div className="flex flex-wrap items-end justify-between gap-4 mb-5">
+          <div className="min-w-0">
             <h2 className="serif text-3xl text-[var(--color-ink)]">Jobs</h2>
             <p className="text-sm text-[var(--color-ink-dim)] mono mt-1">Persisted in local SQLite (`data/clipsmith.db`). Refreshes keep full status and rendered files.</p>
           </div>
-          <Link to="/new" className="btn btn-ghost">+ New</Link>
+          <Link to="/new" className="btn btn-ghost shrink-0">+ New</Link>
         </div>
 
         {err && <ErrorBanner message={err} />}

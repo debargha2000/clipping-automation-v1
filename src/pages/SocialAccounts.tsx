@@ -108,7 +108,7 @@ export default function SocialAccounts() {
           <div className="mono text-[10px] uppercase tracking-[0.25em] text-[var(--color-ink-mute)]">social vault · rolling rate governance</div>
           <h1 className="serif text-4xl mt-2">Connected Accounts</h1>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <StatusChip tone={platforms?.s3Configured ? 'accent' : 'warn'}>
             {platforms?.s3Configured ? 'S3/R2 public staging ready' : 'S3/R2 staging not configured'}
           </StatusChip>
@@ -159,7 +159,7 @@ export default function SocialAccounts() {
             No social accounts connected yet. Configure client credentials in <span className="text-[var(--color-ink)]">.env</span> and connect a platform above.
           </div>
         ) : (
-          <div className="grid md:grid-cols-2 gap-4">
+          <div className={accounts.length === 1 ? 'grid grid-cols-1 max-w-xl gap-4' : 'grid md:grid-cols-2 gap-4'}>
             {accounts.map(acct => {
               const q = acct.quota;
               const pct = q && q.dailyCap > 0 ? Math.min(100, Math.round((q.used / q.dailyCap) * 100)) : 0;

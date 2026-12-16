@@ -23,9 +23,9 @@ export function HermesRunsList({ runs }: { runs: HermesRun[] }) {
                 <Terminal size={11} /> {r.mode}
               </StatusChip>
               <span className="mono text-[var(--color-ink)]">{r.model || 'local-scorer'}</span>
-              <span className="mono text-[var(--color-ink-dim)] flex-1 truncate">{r.prompt_summary}</span>
+              <span className="mono text-[var(--color-ink-dim)] flex-1 min-w-[160px] truncate">{r.prompt_summary}</span>
               {r.duration_ms != null && <span className="mono text-[var(--color-ink-mute)]">{(r.duration_ms / 1000).toFixed(1)}s</span>}
-              {r.error && <span className="mono text-[var(--color-danger)]">{r.error}</span>}
+              {r.error && <span className="mono text-[var(--color-danger)] break-words max-w-full">{r.error}</span>}
               <span className="mono text-[var(--color-ink-mute)]">{formatDateTime(r.created_at)}</span>
             </div>
           ))
@@ -51,7 +51,7 @@ export function HermesMemoryTable({ rows }: { rows: HermesRow[] }) {
       <p className="text-xs text-[var(--color-ink-dim)] mono mb-5">Weight &gt; 1.0 boosts matching clips; &lt; 1.0 penalizes them. Updated from Approve, Reject, and Metrics submissions.</p>
 
       <div className="card overflow-hidden">
-        <div className="grid grid-cols-[1.4fr,1fr,0.6fr,0.6fr,0.6fr] gap-2 px-5 py-3 border-b border-[var(--color-line)] text-[10px] mono uppercase tracking-widest text-[var(--color-ink-mute)]">
+        <div className="hidden md:grid grid-cols-[1.4fr,1fr,0.6fr,0.6fr,0.6fr] gap-2 px-5 py-3 border-b border-[var(--color-line)] text-[10px] mono uppercase tracking-widest text-[var(--color-ink-mute)]">
           <div>heuristic</div>
           <div>lift</div>
           <div>weight</div>
@@ -59,9 +59,9 @@ export function HermesMemoryTable({ rows }: { rows: HermesRow[] }) {
           <div>samples</div>
         </div>
         {sorted.map(m => (
-          <div key={m.id} className="grid grid-cols-[1.4fr,1fr,0.6fr,0.6fr,0.6fr] gap-2 px-5 py-3 border-b border-[var(--color-line)] last:border-0 items-center">
-            <div>
-              <div className="text-sm text-[var(--color-ink)]">{m.tag}</div>
+          <div key={m.id} className="grid grid-cols-1 md:grid-cols-[1.4fr,1fr,0.6fr,0.6fr,0.6fr] gap-3 md:gap-2 px-4 sm:px-5 py-3.5 md:py-3 border-b border-[var(--color-line)] last:border-0 items-center">
+            <div className="min-w-0">
+              <div className="text-sm text-[var(--color-ink)] truncate">{m.tag}</div>
               <div className="text-[11px] text-[var(--color-ink-mute)] mt-0.5">{m.description}</div>
             </div>
             <div className="flex items-center gap-2">
@@ -79,16 +79,24 @@ export function HermesMemoryTable({ rows }: { rows: HermesRow[] }) {
               <span className={`mono text-xs w-[52px] text-right ${m.weight >= 1 ? 'text-[var(--color-accent)]' : 'text-[var(--color-danger)]'}`}>
                 {formatWeightDeltaPct(m.weight)}
               </span>
-              {m.weight >= 1 ? <TrendingUp size={12} className="text-[var(--color-accent)]" /> : <TrendingDown size={12} className="text-[var(--color-danger)]" />}
+              {m.weight >= 1 ? <TrendingUp size={12} className="text-[var(--color-accent)] shrink-0" /> : <TrendingDown size={12} className="text-[var(--color-danger)] shrink-0" />}
             </div>
-            <div className="mono text-xs text-[var(--color-ink)]">{Number(m.weight).toFixed(2)}</div>
-            <div>
-              <div className="relative h-1.5 bg-[#141821] rounded-full overflow-hidden">
-                <div className="absolute inset-y-0 left-0 bg-[var(--color-accent-2)]" style={{ width: `${Math.round(m.confidence * 100)}%` }} />
+            <div className="grid grid-cols-3 md:contents gap-2">
+              <div className="mono text-xs text-[var(--color-ink)]">
+                <span className="md:hidden text-[10px] uppercase text-[var(--color-ink-mute)] mr-1">wt</span>
+                {Number(m.weight).toFixed(2)}
               </div>
-              <div className="mono text-[10px] text-[var(--color-ink-mute)] mt-1">{Math.round(m.confidence * 100)}%</div>
+              <div>
+                <div className="relative h-1.5 bg-[#141821] rounded-full overflow-hidden">
+                  <div className="absolute inset-y-0 left-0 bg-[var(--color-accent-2)]" style={{ width: `${Math.round(m.confidence * 100)}%` }} />
+                </div>
+                <div className="mono text-[10px] text-[var(--color-ink-mute)] mt-1">{Math.round(m.confidence * 100)}% conf</div>
+              </div>
+              <div className="mono text-xs text-[var(--color-ink-dim)]">
+                <span className="md:hidden text-[10px] uppercase text-[var(--color-ink-mute)] mr-1">n=</span>
+                {m.sample_size}
+              </div>
             </div>
-            <div className="mono text-xs text-[var(--color-ink-dim)]">{m.sample_size}</div>
           </div>
         ))}
       </div>
@@ -104,15 +112,15 @@ export function HermesFeedbackLog({ feedback }: { feedback: Feedback[] }) {
       <div className="card overflow-hidden">
         {feedback.length === 0 && <div className="p-6 text-sm text-[var(--color-ink-mute)]">No feedback yet. Approve/reject a clip or submit metrics to train Hermes.</div>}
         {feedback.map(f => (
-          <div key={f.id} className="grid grid-cols-6 gap-3 px-5 py-3 border-b border-[var(--color-line)] last:border-0 text-sm items-center">
-            <div className="mono text-xs text-[var(--color-ink-mute)]">{formatDateTime(f.created_at)}</div>
+          <div key={f.id} className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2 sm:gap-3 px-4 sm:px-5 py-3 border-b border-[var(--color-line)] last:border-0 text-sm items-center">
+            <div className="mono text-xs text-[var(--color-ink-mute)] truncate">{formatDateTime(f.created_at)}</div>
             <div className="mono text-xs text-[var(--color-ink)]">{f.decision}</div>
             <div className="flex flex-wrap gap-1 col-span-2">
               {(f.tags_snapshot || []).map((t, i) => (
                 <span key={i} className="chip bg-[#141821] text-[var(--color-ink-dim)] border border-[var(--color-line)]">#{t}</span>
               ))}
             </div>
-            <div className="mono text-xs">{f.views != null ? `${f.views.toLocaleString()} views` : (f.notes || '–')}</div>
+            <div className="mono text-xs truncate min-w-0">{f.views != null ? `${f.views.toLocaleString()} views` : (f.notes || '–')}</div>
             <div className="mono text-xs">★ {f.viewer_rating ?? '–'}</div>
           </div>
         ))}

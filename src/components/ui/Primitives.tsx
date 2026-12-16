@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { Loader2 } from 'lucide-react';
 import { toneChipClass, type ToneKind } from '../../lib/format';
 import { Field } from './Field';
@@ -57,8 +57,8 @@ export function StatCard({
     );
   }
   return (
-    <div className="card bg-[var(--color-panel-2)] p-4">
-      <div className={`serif text-3xl ${valueClassName}`}>{value}</div>
+    <div className="card bg-[var(--color-panel-2)] p-4 min-w-0">
+      <div className={`serif text-2xl sm:text-3xl ${valueClassName} break-words`}>{value}</div>
       <div className="mono text-[10px] uppercase tracking-widest text-[var(--color-ink-mute)] mt-1">{label}</div>
     </div>
   );
@@ -86,16 +86,22 @@ export function ModalDialog({
   onClose,
   children,
 }: {
-  maxWidth?: 'max-w-md' | 'max-w-lg';
+  maxWidth?: 'max-w-md' | 'max-w-lg' | 'max-w-2xl';
   onClose: () => void;
   children: ReactNode;
 }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
   return (
     <div
-      className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4"
+      className="fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4"
       onClick={onClose}
     >
-      <div className={`card w-full ${maxWidth} p-6`} onClick={e => e.stopPropagation()}>
+      <div className={`card w-full ${maxWidth} p-5 sm:p-6 max-h-[90vh] overflow-y-auto`} onClick={e => e.stopPropagation()}>
         {children}
       </div>
     </div>

@@ -61,12 +61,12 @@ export function TranscriptAccordion({
       <button
         type="button"
         onClick={() => setOpen(v => !v)}
-        className="w-full flex items-center justify-between text-left"
+        className="w-full flex items-center justify-between gap-3 text-left"
       >
-        <div>
+        <div className="min-w-0 flex-1">
           <div className="mono text-[10px] uppercase tracking-widest text-[var(--color-ink-mute)]">faster-whisper output</div>
-          <h2 className="serif text-2xl mt-0.5 flex items-center gap-2">
-            <FileText size={18} className="text-[var(--color-accent-2)]" /> Timestamped transcript ({transcript.length} segments)
+          <h2 className="serif text-2xl mt-0.5 flex items-center gap-2 flex-wrap">
+            <FileText size={18} className="text-[var(--color-accent-2)] shrink-0" /> Timestamped transcript ({transcript.length} segments)
           </h2>
           {confidence && (
             <div className="mono text-[11px] text-[var(--color-ink-dim)] mt-1">
@@ -77,20 +77,20 @@ export function TranscriptAccordion({
             </div>
           )}
         </div>
-        {open ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+        <span className="shrink-0">{open ? <ChevronUp size={18} /> : <ChevronDown size={18} />}</span>
       </button>
 
       {open && (
         <div className="mt-4 max-h-[280px] overflow-auto divide-y divide-[var(--color-line)] border-t border-[var(--color-line)] pt-2">
           {transcript.map(seg => (
-            <div key={seg.id} className="py-2 flex gap-4 text-sm">
-              <span className="mono text-xs text-[var(--color-accent-2)] shrink-0 w-28">
+            <div key={seg.id} className="py-2 flex flex-col sm:flex-row sm:items-start gap-1.5 sm:gap-4 text-sm">
+              <span className="mono text-xs text-[var(--color-accent-2)] shrink-0 sm:w-28 pt-0.5">
                 {seg.start_sec.toFixed(1)}s – {seg.end_sec.toFixed(1)}s
               </span>
               {editingId === seg.id ? (
-                <span className="flex-1 flex items-start gap-2">
+                <span className="flex-1 flex flex-wrap items-center gap-2 min-w-0">
                   <input
-                    className="inp flex-1 text-sm"
+                    className="inp flex-1 min-w-[180px] text-sm"
                     value={draft}
                     autoFocus
                     disabled={saving}

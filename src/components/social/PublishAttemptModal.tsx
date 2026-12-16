@@ -8,7 +8,7 @@ import {
   type PublishTarget,
 } from '../../lib/api';
 import { Field } from '../ui/Field';
-import { StatusChip } from '../ui/Primitives';
+import { ModalDialog, StatusChip } from '../ui/Primitives';
 import { ErrorBanner } from '../ui/StatusBanner';
 
 export function PublishAttemptModal({
@@ -59,16 +59,16 @@ export function PublishAttemptModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-      <div className="card max-w-2xl w-full p-6 space-y-5 max-h-[90vh] overflow-y-auto">
+    <ModalDialog maxWidth="max-w-2xl" onClose={onClose}>
+      <div className="space-y-5">
         <div className="flex items-center justify-between gap-3">
-          <div>
+          <div className="min-w-0">
             <div className="mono text-[10px] uppercase tracking-[0.2em] text-[var(--color-ink-mute)]">
               {target.platform} · {target.account_handle}
             </div>
-            <h2 className="serif text-2xl mt-1">{target.clip_hook || target.rendered_title}</h2>
+            <h2 className="serif text-2xl mt-1 truncate">{target.clip_hook || target.rendered_title}</h2>
           </div>
-          <button className="btn btn-ghost p-2" onClick={onClose}><X size={16} /></button>
+          <button className="btn btn-ghost p-2 shrink-0" onClick={onClose}><X size={16} /></button>
         </div>
 
         {err && <ErrorBanner message={err} />}
@@ -116,6 +116,6 @@ export function PublishAttemptModal({
           </div>
         </form>
       </div>
-    </div>
+    </ModalDialog>
   );
 }

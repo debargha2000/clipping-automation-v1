@@ -137,7 +137,7 @@ export default function NewJob() {
         </div>
       </div>
 
-      <form onSubmit={submit} className="card p-6 space-y-5">
+      <form onSubmit={submit} className="card p-4 sm:p-6 space-y-5">
         <JobSourceForm
           sourceType={sourceType}
           onSourceTypeChange={setSourceType}
@@ -188,7 +188,7 @@ export default function NewJob() {
         )}
         {err && <div className="text-sm text-[var(--color-danger)] mono">{err}</div>}
 
-        <div className="flex items-center gap-3 pt-2">
+        <div className="flex flex-wrap items-center gap-3 pt-2">
           <button className="btn btn-primary" disabled={busy} type="submit">
             {busy ? <><Loader2 size={14} className="animate-spin" /> starting…</> : <><Sparkles size={14} /> Start pipeline</>}
           </button>

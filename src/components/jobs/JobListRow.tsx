@@ -16,15 +16,15 @@ export function JobListRow({
   const canResume = j.status === 'paused';
 
   return (
-    <div className="flex items-center gap-4 p-4 hover:bg-[#0e1017] transition-colors">
-      <Link to={`/jobs/${j.id}`} className="flex items-center gap-4 flex-1 min-w-0">
-        <div className="w-10 h-10 rounded-lg bg-[#141821] border border-[var(--color-line)] flex items-center justify-center shrink-0">
+    <div className="flex items-center gap-3 sm:gap-4 p-3.5 sm:p-4 hover:bg-[#0e1017] transition-colors">
+      <Link to={`/jobs/${j.id}`} className="flex items-center gap-3 sm:gap-4 flex-1 min-w-0">
+        <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-[#141821] border border-[var(--color-line)] flex items-center justify-center shrink-0">
           <Film size={16} className="text-[var(--color-ink-dim)]" />
         </div>
         <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2">
-            <div className="text-[var(--color-ink)] truncate">{j.title}</div>
-            <span className={jobStatusChipClass(j.status)}>
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <div className="text-[var(--color-ink)] truncate max-w-full">{j.title}</div>
+            <span className={`${jobStatusChipClass(j.status)} shrink-0`}>
               {j.status === 'processing' && <Loader2 size={10} className="animate-spin" />}
               {j.status === 'queued' && <Clock size={10} />}
               {j.status === 'paused' && <Pause size={10} />}
@@ -42,7 +42,7 @@ export function JobListRow({
             />
           )}
         </div>
-        <div className="text-right hidden sm:block">
+        <div className="text-right hidden sm:block shrink-0">
           <div className="mono text-sm text-[var(--color-ink)]">
             {j.discovery_mode === 'all_best' ? j.clips_generated : `${j.clips_generated}/${j.target_count}`}
           </div>
@@ -50,12 +50,12 @@ export function JobListRow({
             {j.discovery_mode === 'all_best' ? 'all best' : 'clips'}
           </div>
         </div>
-        <div className="text-right hidden md:block">
+        <div className="text-right hidden md:block shrink-0">
           <div className="mono text-xs text-[var(--color-ink-dim)]">{formatDateTime(j.created_at)}</div>
           <div className="mono text-[10px] text-[var(--color-ink-mute)] uppercase tracking-wider">{j.preset} · {j.reframe_mode}</div>
         </div>
       </Link>
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
         {(canPause || canResume) && (
           <button
             type="button"

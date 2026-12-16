@@ -37,7 +37,7 @@ export function JobSourceForm({
   return (
     <>
       <Field label="Source input">
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           {SOURCE_TYPES.map(opt => {
             const active = sourceType === opt.key;
             const Icon = opt.icon;
@@ -73,8 +73,10 @@ export function JobSourceForm({
               onChange={e => onFileChange(e.target.files?.[0] || null)}
             />
             {file ? (
-              <div className="flex items-center justify-center gap-2 text-sm text-[var(--color-accent)] mono">
-                <CheckCircle2 size={16} /> {file.name} ({formatBytes(file.size)})
+              <div className="flex items-center justify-center gap-2 text-sm text-[var(--color-accent)] mono min-w-0">
+                <CheckCircle2 size={16} className="shrink-0" />
+                <span className="truncate">{file.name}</span>
+                <span className="shrink-0">({formatBytes(file.size)})</span>
               </div>
             ) : (
               <div className="text-sm text-[var(--color-ink-dim)]">Click to choose a local test video or recording</div>

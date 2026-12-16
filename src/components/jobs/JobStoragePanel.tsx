@@ -128,7 +128,7 @@ export function JobStoragePanel({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs mono">
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3 text-xs mono">
         <StatCard variant="compact" label="source video" value={audit.sourceExists ? formatBytes(sourceBytes) : 'deleted (kept transcript)'} />
         <StatCard variant="compact" label={`rendered mp4s (${audit.dbCounts.rendered})`} value={formatBytes(renderedMp4Bytes)} />
         <StatCard

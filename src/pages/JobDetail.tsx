@@ -162,7 +162,13 @@ export default function JobDetail() {
           </div>
         )}
 
-        <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-5">
+        <div className={
+          visibleClips.length <= 1
+            ? 'grid grid-cols-1 max-w-[440px] gap-5'
+            : visibleClips.length === 2
+              ? 'grid grid-cols-1 md:grid-cols-2 max-w-[920px] gap-5'
+              : 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5'
+        }>
           {visibleClips.map(c => (
             <ClipCard
               key={c.id}

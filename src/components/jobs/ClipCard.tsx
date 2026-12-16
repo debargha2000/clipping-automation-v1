@@ -78,7 +78,7 @@ export function ClipCard({
         onTriggerRender={triggerRender}
       />
 
-      <div className="p-4 flex-1 flex flex-col gap-3">
+      <div className="p-4 flex-1 flex flex-col gap-3 min-w-0">
         <div className="flex flex-wrap gap-1 items-center">
           <span className="chip bg-[#111924] text-[var(--color-accent-2)] border border-[var(--color-line)]">
             B{clip.batch_index || 1}
@@ -91,19 +91,19 @@ export function ClipCard({
               {clip.render_check.encoderUsed.replace('h264_', '').toUpperCase()}
             </span>
           )}
-          <span className={`chip border ml-auto ${clipStatusBadgeClass(clip.status)}`}>{clip.status}</span>
+          <span className={`chip border ml-auto shrink-0 ${clipStatusBadgeClass(clip.status)}`}>{clip.status}</span>
         </div>
 
         <div className="bg-[#0d1016] border border-[#1f2430] rounded-lg p-2.5 text-xs">
-          <div className="flex items-center justify-between mono text-[10px] uppercase tracking-wider text-[var(--color-ink-mute)] mb-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 mono text-[10px] uppercase tracking-wider text-[var(--color-ink-mute)] mb-1">
             <span>selection rationale</span>
             <span>
               base {clip.base_score} {clip.feedback_boost >= 0 ? `+${clip.feedback_boost}` : clip.feedback_boost} hermes
             </span>
           </div>
-          <div className="text-[var(--color-ink-dim)] leading-relaxed">{clip.rationale}</div>
+          <div className="text-[var(--color-ink-dim)] leading-relaxed break-words">{clip.rationale}</div>
           {clip.rejection_reason && (
-            <div className="text-[var(--color-danger)] mt-1 mono">Rejection note: {clip.rejection_reason}</div>
+            <div className="text-[var(--color-danger)] mt-1 mono break-words">Rejection note: {clip.rejection_reason}</div>
           )}
         </div>
 
@@ -161,63 +161,65 @@ export function ClipCard({
           <textarea className="inp min-h-[64px]" value={caption} onChange={e => setCaption(e.target.value)} />
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--color-line)]">
-          <button className="btn btn-ghost text-xs py-1.5 px-2.5" onClick={() => onUpdate({ status: 'approved' })}>
-            <ThumbsUp size={13} /> Approve
-          </button>
-          <button className="btn btn-ghost text-xs py-1.5 px-2.5" onClick={onReject}>
-            <ThumbsDown size={13} /> Reject
-          </button>
-          {dirty ? (
-            <button
-              className="btn btn-primary text-xs py-1.5 px-2.5 ml-auto"
-              onClick={() => onUpdate({
-                hook,
-                caption,
-                ...(trimDirty ? { start_sec: startSec, end_sec: endSec } : {}),
-                ...(framingDirty ? { framing_x: framingX } : {}),
-              })}
-            >
-              <Save size={13} /> Save {changedFields.join(' & ')}
-            </button>
-          ) : (
-            <button className="btn btn-ghost text-xs py-1.5 px-2.5 ml-auto" onClick={onFeedback}>
-              <Upload size={13} /> Metrics
-            </button>
-          )}
-        </div>
-
-        {(clip.render_status === 'rendered' || canRenderNow) && (
+        <div className="mt-auto space-y-2.5 pt-1">
           <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--color-line)]">
-            {clip.render_status === 'rendered' ? (
-              <a className="btn btn-primary text-xs py-1.5 px-2.5" href={`/api/clips/${clip.id}/download`}>
-                <Download size={13} /> MP4
-              </a>
-            ) : (
-              <button className="btn btn-primary text-xs py-1.5 px-2.5" disabled={rerendering} onClick={triggerRender}>
-                {rerendering ? <Loader2 size={13} className="animate-spin" /> : <Film size={13} />}
-                {clip.render_status === 'failed' ? 'Retry 9:16 render' : 'Render 9:16 MP4'}
-              </button>
-            )}
-            <a className="btn btn-ghost text-xs py-1.5 px-2.5" href={`/api/clips/${clip.id}/subtitles`}>
-              <FileText size={13} /> SRT
-            </a>
-            {clip.render_status === 'rendered' ? (
+            <button className="btn btn-ghost text-xs py-1.5 px-2.5" onClick={() => onUpdate({ status: 'approved' })}>
+              <ThumbsUp size={13} /> Approve
+            </button>
+            <button className="btn btn-ghost text-xs py-1.5 px-2.5" onClick={onReject}>
+              <ThumbsDown size={13} /> Reject
+            </button>
+            {dirty ? (
               <button
-                className="btn btn-ghost text-xs py-1.5 px-2.5 ml-auto"
-                disabled={rerendering}
-                onClick={triggerRender}
-                title="Save any text/trim edits and re-burn hook & captions into MP4"
+                className="btn btn-primary text-xs py-1.5 px-2.5 ml-auto"
+                onClick={() => onUpdate({
+                  hook,
+                  caption,
+                  ...(trimDirty ? { start_sec: startSec, end_sec: endSec } : {}),
+                  ...(framingDirty ? { framing_x: framingX } : {}),
+                })}
               >
-                {rerendering ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} Re-render
+                <Save size={13} /> Save {changedFields.join(' & ')}
               </button>
-            ) : previewSource && (
-              <button type="button" className="btn btn-ghost text-xs py-1.5 px-2.5 ml-auto" onClick={() => setPreviewSource(false)}>
-                Close preview
+            ) : (
+              <button className="btn btn-ghost text-xs py-1.5 px-2.5 ml-auto" onClick={onFeedback}>
+                <Upload size={13} /> Metrics
               </button>
             )}
           </div>
-        )}
+
+          {(clip.render_status === 'rendered' || canRenderNow) && (
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--color-line)]">
+              {clip.render_status === 'rendered' ? (
+                <a className="btn btn-primary text-xs py-1.5 px-2.5" href={`/api/clips/${clip.id}/download`}>
+                  <Download size={13} /> MP4
+                </a>
+              ) : (
+                <button className="btn btn-primary text-xs py-1.5 px-2.5" disabled={rerendering} onClick={triggerRender}>
+                  {rerendering ? <Loader2 size={13} className="animate-spin" /> : <Film size={13} />}
+                  {clip.render_status === 'failed' ? 'Retry 9:16 render' : 'Render 9:16 MP4'}
+                </button>
+              )}
+              <a className="btn btn-ghost text-xs py-1.5 px-2.5" href={`/api/clips/${clip.id}/subtitles`}>
+                <FileText size={13} /> SRT
+              </a>
+              {clip.render_status === 'rendered' ? (
+                <button
+                  className="btn btn-ghost text-xs py-1.5 px-2.5 ml-auto"
+                  disabled={rerendering}
+                  onClick={triggerRender}
+                  title="Save any text/trim edits and re-burn hook & captions into MP4"
+                >
+                  {rerendering ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />} Re-render
+                </button>
+              ) : previewSource && (
+                <button type="button" className="btn btn-ghost text-xs py-1.5 px-2.5 ml-auto" onClick={() => setPreviewSource(false)}>
+                  Close preview
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );

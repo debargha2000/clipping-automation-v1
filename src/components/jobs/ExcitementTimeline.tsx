@@ -80,7 +80,7 @@ export function ExcitementTimeline({
                 type="button"
                 disabled={!canCreate || busy}
                 onClick={() => onCreateClip({ start_sec: h.start_sec, end_sec: h.end_sec })}
-                className="text-left px-2.5 py-1.5 rounded-lg border border-[var(--color-line)] bg-[#0d1016] hover:border-[var(--color-accent)] transition-colors text-xs"
+                className="text-left px-2.5 py-1.5 rounded-lg border border-[var(--color-line)] bg-[#0d1016] hover:border-[var(--color-accent)] transition-colors text-xs max-w-full truncate"
                 title={h.reasons.join(' · ') || 'Signal hotspot'}
               >
                 <span className="mono text-[var(--color-accent)]">{formatClock(h.peak_sec)}</span>
@@ -103,7 +103,11 @@ export function ExcitementTimeline({
             min={0}
             max={Math.max(0, dur - 2)}
             value={startSec}
-            onChange={e => setStartSec(Math.max(0, Number(e.target.value) || 0))}
+            onChange={e => {
+              const nextStart = Math.max(0, Math.min(dur - 2, Number(e.target.value) || 0));
+              setStartSec(nextStart);
+              if (endSec < nextStart + 2) setEndSec(Math.min(dur, nextStart + 2));
+            }}
             className="inp w-20 py-1 px-2 text-xs"
           />
           <span className="text-[var(--color-ink-mute)]">→</span>
@@ -111,10 +115,10 @@ export function ExcitementTimeline({
             type="number"
             aria-label="Custom clip end seconds"
             step="0.5"
-            min={2}
+            min={Math.min(dur, startSec + 2)}
             max={dur}
             value={endSec}
-            onChange={e => setEndSec(Math.min(dur, Number(e.target.value) || 0))}
+            onChange={e => setEndSec(Math.min(dur, Math.max(startSec + 2, Number(e.target.value) || 0)))}
             className="inp w-20 py-1 px-2 text-xs"
           />
           <span className="mono text-[var(--color-ink-mute)]">sec</span>

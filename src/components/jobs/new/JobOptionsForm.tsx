@@ -41,7 +41,7 @@ function OptionGrid<T extends string>({
               : 'bg-[#0d1016] border-[#1f2430] hover:border-[#2f3545]'
           }`}
         >
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <span className="text-[var(--color-ink)] text-sm">{opt.label}</span>
             {opt.badge && <span className="mono text-[10px] text-[var(--color-accent)]">{opt.badge}</span>}
             {selectedTag && value === opt.key && (
@@ -72,11 +72,13 @@ export function JobOptionsForm({
   const activeHermesModel = health?.hermes?.model || null;
   const { efforts, mandatory } = resolveModelEfforts(health, values.hermesModel);
   const reasoningOpts = buildReasoningOptions(efforts, mandatory);
-  const reasoningCols = reasoningOpts.length <= 2
-    ? 'sm:grid-cols-2'
-    : reasoningOpts.length === 4
-      ? 'sm:grid-cols-4'
-      : 'sm:grid-cols-3';
+  const reasoningCols = reasoningOpts.length <= 1
+    ? 'grid-cols-1'
+    : reasoningOpts.length === 2
+      ? 'sm:grid-cols-2'
+      : reasoningOpts.length === 4
+        ? 'sm:grid-cols-2 lg:grid-cols-4'
+        : 'sm:grid-cols-3';
 
   return (
     <>
@@ -137,7 +139,7 @@ export function JobOptionsForm({
       </Field>
 
       <Field label="Discovery scope" hint="Unbounded or fixed batch">
-        <OptionGrid options={DISCOVERY_OPTIONS} value={values.discoveryMode} onChange={discoveryMode => onChange({ discoveryMode })} cols="grid-cols-2" />
+        <OptionGrid options={DISCOVERY_OPTIONS} value={values.discoveryMode} onChange={discoveryMode => onChange({ discoveryMode })} cols="sm:grid-cols-2" />
       </Field>
 
       {values.discoveryMode === 'all_best' ? (

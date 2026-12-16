@@ -48,8 +48,8 @@ function StageRow({
       <span className={`absolute -left-[9px] top-1 w-4 h-4 rounded-full border border-[var(--color-line)] ${info.bg} flex items-center justify-center`}>
         <Icon size={10} className={`${info.color} ${s.status === 'running' ? 'animate-spin' : ''}`} />
       </span>
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0 flex-1">
+      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2 sm:gap-4">
+        <div className="min-w-0 flex-1 w-full">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-sm text-[var(--color-ink)]">{s.label}</span>
             {elapsedLabel && <span className="mono text-[10px] text-[var(--color-ink-mute)]">· {elapsedLabel}</span>}
@@ -59,7 +59,7 @@ function StageRow({
           </div>
           <ProgressBar pct={pct} colorClass={info.barColor} className="mt-2 h-1.5" />
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0 sm:pt-0.5">
           {s.status === 'paused' && onResume && (
             <button type="button" onClick={onResume} className="btn btn-primary text-xs py-1 px-2">
               <Play size={12} /> Resume

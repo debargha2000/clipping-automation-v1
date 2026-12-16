@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 :root {
+  color-scheme: dark;
   --color-bg: #0a0b0d;
   --color-panel: #101217;
   --color-panel-2: #171a21;
@@ -33,6 +34,8 @@ body {
 /* Monospace numbers in labels */
 .mono { font-family: var(--font-mono); font-feature-settings: 'tnum'; }
 .serif { font-family: var(--font-display); letter-spacing: -0.01em; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
 
 /* Thin scrollbar */
 ::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -68,20 +71,23 @@ body {
   display: inline-flex; align-items: center; gap: 8px;
   padding: 10px 16px; border-radius: 10px;
   font-weight: 500; font-size: 13px; letter-spacing: 0.01em;
+  white-space: nowrap;
   transition: all 0.15s ease;
   border: 1px solid var(--color-line);
   cursor: pointer;
 }
+.btn:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--color-bg), 0 0 0 4px rgba(198,255,61,0.45); }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; pointer-events: none; transform: none; }
 .btn-primary {
   background: var(--color-accent); color: #0b0d08; border-color: var(--color-accent);
 }
-.btn-primary:hover { filter: brightness(1.05); transform: translateY(-1px); }
+.btn-primary:hover:not(:disabled) { filter: brightness(1.05); transform: translateY(-1px); }
 .btn-ghost { background: transparent; color: var(--color-ink); }
-.btn-ghost:hover { border-color: #34394a; background: #141821; }
+.btn-ghost:hover:not(:disabled) { border-color: #34394a; background: #141821; }
 .btn-danger { background: transparent; color: var(--color-danger); border-color: #3a1e1e; }
-.btn-danger:hover { background: #1b0f0f; }
+.btn-danger:hover:not(:disabled) { background: #1b0f0f; }
 
-.chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-family: var(--font-mono); letter-spacing: 0.02em; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 11px; font-family: var(--font-mono); letter-spacing: 0.02em; max-width: 100%; }
 
 .card { background: var(--color-panel); border: 1px solid var(--color-line); border-radius: 14px; }
 

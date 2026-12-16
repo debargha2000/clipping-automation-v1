@@ -83,7 +83,7 @@ export function ClipFiltersToolbar({
                 Render next {Math.min(job.render_top_n || 6, stats.unrendered)}
               </button>
             )}
-            <div className="flex items-center rounded-lg border border-[var(--color-line)] bg-[#0d1016] p-0.5">
+            <div className="flex flex-wrap items-center rounded-lg border border-[var(--color-line)] bg-[#0d1016] p-0.5 max-w-full">
               <select
                 aria-label="Next batch size"
                 className="bg-transparent text-xs mono text-[var(--color-ink-dim)] px-2 py-1 focus:outline-none"

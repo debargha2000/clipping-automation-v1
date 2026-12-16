@@ -51,11 +51,11 @@ export default function Hermes() {
   const cliTone = data.cli?.probing ? 'cyan' : data.cli?.healthy ? 'accent' : 'warn';
 
   return (
-    <div className="space-y-10">
-      <section className="card p-8 noise relative overflow-hidden">
+    <div className="space-y-8 sm:space-y-10">
+      <section className="card p-5 sm:p-8 noise relative overflow-hidden">
         <div className="grid-tex absolute inset-0 opacity-30" />
         <div className="relative flex items-start gap-6 flex-wrap">
-          <div className="flex-1 min-w-[280px]">
+          <div className="flex-1 min-w-0 sm:min-w-[280px]">
             <div className="mono text-[10px] uppercase tracking-[0.25em] text-[var(--color-ink-mute)]">
               <span className="pulse-dot" /> local hermes cli + persistent ranking memory
             </div>
@@ -75,7 +75,7 @@ export default function Hermes() {
               </StatusChip>
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-4 w-[320px]">
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 w-full sm:w-[320px] shrink-0">
             <StatCard label="heuristics" value={data.memory.length} />
             <StatCard label="feedback" value={data.metrics.totalFeedback} />
             <StatCard label="avg retention" value={data.metrics.avgRetention ? `${data.metrics.avgRetention}%` : '–'} />
