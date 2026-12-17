@@ -21,24 +21,26 @@ jobs:
           node-version: 24
           cache: npm
 
-      - name: Install FFmpeg (Ubuntu)
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install FFmpeg & espeak-ng (Ubuntu)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng
 
       - name: Install FFmpeg (Windows)
         if: runner.os == 'Windows'
         run: choco install ffmpeg -y --no-progress
 
+      - run: python -m pip install -r requirements.txt
       - run: npm ci
       - run: npm run openapi
       - run: npm run openapi:sdk
       - run: npm run lint
       - run: npm run build
-      - name: Check Python syntax (Linux)
-        if: runner.os == 'Linux'
-        run: python3 -m py_compile scripts/*.py
-      - name: Check Python syntax (Windows)
-        if: runner.os == 'Windows'
-        run: python -m py_compile scripts/*.py
+      - run: python -c "import glob, py_compile; [py_compile.compile(f, doraise=True) for f in glob.glob('scripts/*.py')]"
       - run: npm test
       - run: npm run audit
