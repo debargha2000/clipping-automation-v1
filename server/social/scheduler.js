@@ -4,7 +4,7 @@ import { getPublishTemplate, getSocialSetting } from '../db/repositories.js';
 import { renderAccountVariant, resolveSafePrivacy } from './templates.js';
 import { rollingQuotaRetryAt } from './quota-retry.js';
 import { computeAccountQuotaSnapshot, ptMidnightUtcIso } from './scheduler-quota.js';
-export { computeAccountQuotaSnapshot, platformSafetyLimits, ptMidnightUtcIso } from './scheduler-quota.js';
+export { computeAccountQuotaSnapshot, ptMidnightUtcIso } from './scheduler-quota.js';
 
 export function canDispatchTargetNow(db, target, account, now = new Date()) {
   if (getSocialSetting(db, 'global_paused', '0') === '1') return { ok: false, reason: 'Global social publisher is paused.' };

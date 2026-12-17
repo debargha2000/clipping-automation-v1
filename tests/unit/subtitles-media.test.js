@@ -21,13 +21,13 @@ import {
   probeHardwareCapabilities,
   probeMedia,
   probeWhisperRuntime,
-  renderClipById,
   renderSingleClip,
   resolveVideoDecodeArgs,
   resolveVideoEncoderArgs,
   selectNvencProfile,
   verifyMediaContinuity,
 } from '../../server/pipeline.js';
+import { renderAndPromoteClip } from '../../server/pipeline/stages/render-clip.js';
 import { buildYtdlpDownloadArgs, buildYtdlpFormat, executeIngestStage } from '../../server/pipeline/stages/ingest.js';
 import {
   buildAssContent,
@@ -435,7 +435,7 @@ test('Workstream 1 EPERM repro: dual src+dest lock fallback, structured error co
     renameMock.mock.restore();
     copyMock.mock.restore();
 
-    // 3) renderClipById (server/pipeline/stages/on-demand.js) must encode via tmpPath + promoteRenderedFile and persist promoted path
+    // 3) renderAndPromoteClip (server/pipeline/stages/render-clip.js) must encode via tmpPath + promoteRenderedFile and return promoted path
     const { ffmpeg } = resolveBinaries();
     if (ffmpeg) {
       const srcMp4 = path.join(tmpDir, 'src-on-demand.mp4');
@@ -477,10 +477,16 @@ test('Workstream 1 EPERM repro: dual src+dest lock fallback, structured error co
         return origCpy(from, to);
       });
 
-      const updated = await renderClipById(db, clip.id);
-      assert.equal(updated.render_status, 'rendered');
-      assert.notEqual(path.resolve(updated.render_path), path.resolve(lockedOutPath));
-      assert.ok(fs.existsSync(updated.render_path));
+      const rendered = await renderAndPromoteClip({
+        db,
+        job: b.job,
+        clip,
+        clipsDir: path.dirname(lockedOutPath),
+        jobsDir: path.join(tmpDir, 'jobs'),
+      });
+      assert.equal(rendered.aborted, false);
+      assert.notEqual(path.resolve(rendered.finalPath), path.resolve(lockedOutPath));
+      assert.ok(fs.existsSync(rendered.finalPath));
     }
   } finally {
     db.close();

@@ -42,13 +42,13 @@ test('Vault encrypts/decrypts via external key, redacts tokens, and deduplicates
   const db = createDatabase(':memory:');
   try {
     const enc = encryptSecret('ya29.super-secret-token-value-12345');
-    assert.ok(enc.startsWith('v1:') && fs.existsSync(keyFile));
+    assert.ok(enc.startsWith('v2:') && fs.existsSync(keyFile));
     assert.equal(decryptSecret(enc), 'ya29.super-secret-token-value-12345');
 
     // Tampering auth tag must throw cleanly
     const parts = enc.split(':');
-    const badTag = parts[2].replace(/^./, c => (c === '0' ? '1' : '0'));
-    assert.throws(() => decryptSecret([parts[0], parts[1], badTag, parts[3]].join(':')));
+    const badTag = parts[3].replace(/^./, c => (c === '0' ? '1' : '0'));
+    assert.throws(() => decryptSecret([parts[0], parts[1], parts[2], badTag, parts[4]].join(':')));
 
     const redacted = redactSecretText('Authorization: Bearer secretTok99 & Signature=abcdef123 access_token=tokval1');
     assert.ok(!redacted.includes('secretTok99') && !redacted.includes('abcdef123') && !redacted.includes('tokval1'));

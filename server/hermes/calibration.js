@@ -60,7 +60,7 @@ export function scoreClipCalibrated({
   };
 }
 
-export function computeBucketRanks(clips = [], durationSec = 0) {
+function computeBucketRanks(clips = [], durationSec = 0) {
   const dur = Math.max(1, Number(durationSec) || Math.max(1, ...clips.map(c => Number(c.end_sec || 0))));
   const bucketCount = getTimelineBucketCount(dur);
   const seenPerBucket = new Map();

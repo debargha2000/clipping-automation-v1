@@ -1,6 +1,6 @@
 export type HermesReasoningLevel = 'none' | 'minimal' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';
 
-export type HermesCapabilitiesBase = {
+type HermesCapabilitiesBase = {
   supportsReasoning: boolean;
   mandatory: boolean;
   supportedEfforts: HermesReasoningLevel[];
@@ -68,7 +68,7 @@ export type Feedback = {
   created_at: string;
 };
 
-export type HermesWeightSnapshot = {
+type HermesWeightSnapshot = {
   id: string;
   label: string;
   trigger: string;

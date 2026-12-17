@@ -1,4 +1,6 @@
+import crypto from 'node:crypto';
 import { getConfig } from '../../config.js';
+import { isAllowedOriginUrl } from '../security.js';
 import {
   getEncryptedCredentials,
   getSocialAccount,
@@ -28,17 +30,30 @@ function requestApiOrigin(req, fallback) {
   return host ? `http://${host}` : fallback;
 }
 
+function parseOAuthSessionCookie(req) {
+  const raw = String(req.headers.cookie || '');
+  const m = /(?:^|;\s*)clipsmith_oauth_sid=([^;\s]+)/.exec(raw);
+  return m ? crypto.createHash('sha256').update(m[1], 'utf8').digest('hex') : null;
+}
+
 export async function handleSocialRoutes({ req, res, reqUrl, pathname, db }) {
   const connectMatch = pathname.match(/^\/api\/social\/accounts\/([^/]+)\/connect$/);
   if (connectMatch && req.method === 'POST') {
     const platform = String(connectMatch[1] || '').toLowerCase();
     if (!SUPPORTED_PLATFORMS.has(platform)) throw new BadRequestError(`Unsupported platform "${platform}".`);
     const body = await readJsonBody(req);
-    const cfg = getConfig().social;
+    const fullCfg = getConfig();
+    const cfg = fullCfg.social;
     const frontendOrigin = req.headers.origin || body.frontend_origin || cfg.publicOrigin;
     const apiOrigin = body.api_origin || requestApiOrigin(req, cfg.apiOrigin);
+    if (!isAllowedOriginUrl(frontendOrigin, fullCfg) || !isAllowedOriginUrl(apiOrigin, fullCfg)) {
+      throw new BadRequestError('Disallowed OAuth redirect origin.');
+    }
+    const sid = crypto.randomBytes(24).toString('base64url');
+    const sessionHash = crypto.createHash('sha256').update(sid, 'utf8').digest('hex');
     try {
-      const result = beginPlatformOAuth(db, { platform, apiOrigin, frontendOrigin });
+      const result = beginPlatformOAuth(db, { platform, apiOrigin, frontendOrigin, sessionHash });
+      res.setHeader('Set-Cookie', `clipsmith_oauth_sid=${sid}; HttpOnly; SameSite=Lax; Path=/api/social/accounts; Max-Age=600`);
       sendJson(res, 200, { ok: true, ...result });
     } catch (err) {
       throw new BadRequestError(redactSecretText(err?.message || 'OAuth connect failed'));
@@ -51,6 +66,7 @@ export async function handleSocialRoutes({ req, res, reqUrl, pathname, db }) {
     const platform = String(cbMatch[1] || '').toLowerCase();
     const cfg = getConfig().social;
     const errParam = reqUrl.searchParams.get('error');
+    res.setHeader('Set-Cookie', 'clipsmith_oauth_sid=; HttpOnly; SameSite=Lax; Path=/api/social/accounts; Max-Age=0');
     if (errParam) {
       const dest = `${cfg.publicOrigin}/social?oauth_error=${encodeURIComponent(redactSecretText(errParam))}`;
       res.writeHead(302, { Location: dest });
@@ -59,8 +75,9 @@ export async function handleSocialRoutes({ req, res, reqUrl, pathname, db }) {
     }
     const code = reqUrl.searchParams.get('code');
     const state = reqUrl.searchParams.get('state');
+    const sessionHash = parseOAuthSessionCookie(req);
     try {
-      const result = await completePlatformOAuthCallback(db, { platform, code, state });
+      const result = await completePlatformOAuthCallback(db, { platform, code, state, sessionHash });
       const dest = `${result.frontendOrigin}/social?connected=${encodeURIComponent(platform)}&count=${result.accounts.length}`;
       res.writeHead(302, { Location: dest });
       res.end();
@@ -148,9 +165,9 @@ export async function handleSocialRoutes({ req, res, reqUrl, pathname, db }) {
   const delAcctMatch = pathname.match(/^\/api\/social\/accounts\/([^/]+)$/);
   if (delAcctMatch && req.method === 'DELETE') {
     const id = requireUuid(delAcctMatch[1], 'Invalid account id');
-    const ok = await disconnectSocialAccount(db, id);
-    if (!ok) throw new NotFoundError('Social account not found');
-    sendJson(res, 200, { ok: true });
+    const result = await disconnectSocialAccount(db, id);
+    if (!result?.deleted) throw new NotFoundError('Social account not found');
+    sendJson(res, 200, { ok: true, revoked: result.revoked, revokeError: result.revokeError || null });
     return true;
   }
 

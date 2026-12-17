@@ -1,4 +1,5 @@
 import { socialFetchJson } from './http-client.js';
+import { buildExtraProviderAuthUrl, exchangeExtraProviderCode } from './oauth-providers-extra.js';
 
 function assertProviderConfigured(platform, cfg) {
   if (platform === 'youtube' && (!cfg.youtube.clientId || !cfg.youtube.clientSecret)) {
@@ -10,10 +11,22 @@ function assertProviderConfigured(platform, cfg) {
   if (platform === 'tiktok' && (!cfg.tiktok.clientKey || !cfg.tiktok.clientSecret)) {
     throw new Error('TikTok OAuth not configured (set TIKTOK_CLIENT_KEY and TIKTOK_CLIENT_SECRET).');
   }
+  if (platform === 'linkedin' && (!cfg.linkedin.clientId || !cfg.linkedin.clientSecret)) {
+    throw new Error('LinkedIn OAuth not configured (set LINKEDIN_CLIENT_ID and LINKEDIN_CLIENT_SECRET).');
+  }
+  if (platform === 'threads' && (!cfg.threads.appId || !cfg.threads.appSecret)) {
+    throw new Error('Threads OAuth not configured (set THREADS_APP_ID and THREADS_APP_SECRET).');
+  }
+  if (platform === 'x' && (!cfg.x.clientId || !cfg.x.clientSecret)) {
+    throw new Error('X OAuth not configured (set X_CLIENT_ID and X_CLIENT_SECRET).');
+  }
 }
 
 export function buildProviderAuthUrl({ platform, redirectUri, state, codeChallenge, cfg }) {
   assertProviderConfigured(platform, cfg);
+  if (['linkedin', 'threads', 'bluesky', 'x'].includes(platform)) {
+    return buildExtraProviderAuthUrl({ platform, redirectUri, state, codeChallenge, cfg });
+  }
   if (platform === 'youtube') {
     const params = new URLSearchParams({
       client_id: cfg.youtube.clientId,
@@ -56,6 +69,9 @@ export function buildProviderAuthUrl({ platform, redirectUri, state, codeChallen
 
 export async function exchangeProviderAuthCode({ platform, code, redirectUri, codeVerifier, cfg }) {
   assertProviderConfigured(platform, cfg);
+  if (['linkedin', 'threads', 'x'].includes(platform)) {
+    return exchangeExtraProviderCode({ platform, code, redirectUri, codeVerifier, cfg });
+  }
   if (platform === 'youtube') {
     const tok = await socialFetchJson(cfg.youtube.tokenUrl, {
       method: 'POST',
@@ -184,57 +200,4 @@ export async function exchangeProviderAuthCode({ platform, code, redirectUri, co
   }];
 }
 
-export async function refreshProviderAccessToken(account, refreshToken, cfg) {
-  assertProviderConfigured(account.platform, cfg);
-  if (account.platform === 'youtube') {
-    const tok = await socialFetchJson(cfg.youtube.tokenUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        client_id: cfg.youtube.clientId,
-        client_secret: cfg.youtube.clientSecret,
-        refresh_token: refreshToken,
-        grant_type: 'refresh_token',
-      }),
-    });
-    return {
-      accessToken: tok.access_token,
-      expiresAt: tok.expires_in ? new Date(Date.now() + Number(tok.expires_in) * 1000).toISOString() : null,
-    };
-  }
-  if (account.platform === 'tiktok') {
-    const tok = await socialFetchJson(`${cfg.tiktok.apiBase}/v2/oauth/token/`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        client_key: cfg.tiktok.clientKey,
-        client_secret: cfg.tiktok.clientSecret,
-        grant_type: 'refresh_token',
-        refresh_token: refreshToken,
-      }),
-    });
-    return {
-      accessToken: tok.access_token,
-      refreshToken: tok.refresh_token || refreshToken,
-      expiresAt: tok.expires_in ? new Date(Date.now() + Number(tok.expires_in) * 1000).toISOString() : null,
-      refreshExpiresAt: tok.refresh_expires_in ? new Date(Date.now() + Number(tok.refresh_expires_in) * 1000).toISOString() : null,
-    };
-  }
-  throw new Error(`${account.platform} token expired cleanly; reconnect account via Meta Login.`);
-}
-
-export async function revokeProviderToken(account, accessToken, cfg) {
-  try {
-    if (!accessToken) return;
-    if (account.platform === 'youtube') {
-      await fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(accessToken)}`, { method: 'POST', signal: AbortSignal.timeout(8000) });
-    } else if (account.platform === 'tiktok' && cfg.tiktok.clientKey) {
-      await fetch(`${cfg.tiktok.apiBase}/v2/oauth/revoke/`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ client_key: cfg.tiktok.clientKey, client_secret: cfg.tiktok.clientSecret, token: accessToken }),
-        signal: AbortSignal.timeout(8000),
-      });
-    }
-  } catch {}
-}
+export { refreshProviderAccessToken, revokeProviderToken } from './oauth-tokens.js';

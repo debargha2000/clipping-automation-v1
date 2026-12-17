@@ -5,6 +5,7 @@ import { findReusableSourceJob, getJobBundle, replaceTranscript, updateJob, upda
 import { killProcessTree, readJsonSafe, removeFileSafeSync, renameWithRetrySync, runProcess } from '../../infra/process.js';
 import { PROJECT_ROOT, resolveBinaries } from '../../paths.js';
 import { detectAudioPeaks, probeWhisperRuntime } from '../media.js';
+import { diarizeTranscriptSegments } from '../diarize.js';
 import { createFfmpegProgressParser, formatEta } from '../progress.js';
 import { computeResourcePlan } from '../resources.js';
 import { buildMultimodalProfile, detectVisualActivity, sampleVisualActivityWindows } from '../signals.js';
@@ -79,7 +80,7 @@ export async function executeTranscribeStage({
   const wavTmpPath = wavPath + '.tmp.wav';
   try {
     if (act?.pauseRequested || act?.cancelled) throw new Error('Paused by user');
-    const hasCompleteWav = resume && fs.existsSync(wavPath) && fs.statSync(wavPath).size > 4096;
+    const hasCompleteWav = (resume || cfg.media.parallelIngestWhisper) && fs.existsSync(wavPath) && fs.statSync(wavPath).size > 4096;
     if (!hasCompleteWav) {
       removeFileSafeSync(wavPath);
       updateStage(db, jobId, 'transcribe', { progress: 6, note: 'Extracting 16kHz WAV audio + scanning scene cuts…' });
@@ -133,10 +134,19 @@ export async function executeTranscribeStage({
     }
 
     payloadLanguage = payload.language || 'auto';
+    let diarNote = '';
+    if (cfg.whisper.diarize !== false && payload.segments?.length > 0) {
+      const audioSrc = fs.existsSync(wavPath) ? wavPath : sourcePath;
+      const diar = await diarizeTranscriptSegments({ audioPath: audioSrc, segments: payload.segments, onChild: registerChild });
+      if (diar.diarized) {
+        payload = { ...payload, segments: diar.segments };
+        diarNote = `, speakers=${diar.speakers.length} (${diar.engine})`;
+      }
+    }
     segments = commitTranscriptPayload(db, jobId, payload);
     updateJob(db, jobId, { whisper_model: cfg.whisper.model, whisper_beam_size: cfg.whisper.beamSize });
 
-    updateStage(db, jobId, 'transcribe', { progress: 93, note: 'Finalizing audio peaks & visual scene timeline…' });
+    updateStage(db, jobId, 'transcribe', { progress: 93, note: `Finalizing audio peaks${diarNote} & visual scene timeline…` });
 
     audioTimeline = Array.isArray(payload.audio_timeline) ? payload.audio_timeline : [];
     audioPeaks = audioTimeline.length > 0

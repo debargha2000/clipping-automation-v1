@@ -72,12 +72,18 @@ def _pick_cuda_compute_type(model_name: str) -> str:
     if override:
         return override
     small = model_name in {"tiny", "tiny.en", "base", "base.en", "small", "small.en"}
+    max_vram_env = os.environ.get("WHISPER_MAX_VRAM_MB", "").strip()
+    max_vram = int(max_vram_env) if max_vram_env.isdigit() and int(max_vram_env) > 0 else 0
+    if max_vram > 0 and max_vram <= 4200 and not small:
+        return "int8_float16"
     try:
         res = subprocess.run(
             ["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
             capture_output=True, text=True, timeout=2, check=False,
         )
         free_mb = int(res.stdout.strip().splitlines()[0]) if res.returncode == 0 and res.stdout.strip() else 0
+        if max_vram > 0:
+            free_mb = min(free_mb or max_vram, max_vram)
         if small and free_mb >= 3000:
             return "float16"
     except Exception:

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { ClipCard } from '../components/jobs/ClipCard';
 import { ClipFiltersToolbar } from '../components/jobs/ClipFiltersToolbar';
+import { ClipStudioModal } from '../components/jobs/ClipStudioModal';
 import { ClipTriageBar } from '../components/jobs/ClipTriageBar';
 import { FeedbackModal, RejectModal } from '../components/jobs/ClipModals';
 import { ExcitementTimeline } from '../components/jobs/ExcitementTimeline';
@@ -20,7 +21,8 @@ export default function JobDetail() {
   const {
     job, stages, clips, visibleClips, transcript, hermesRuns, hermesCli, signals,
     loading, err, setErr, notice, setNotice, busyAction, batchFilter, setBatchFilter,
-    renderFilter, setRenderFilter, moreCount, setMoreCount, stats, untrained, load,
+    renderFilter, setRenderFilter, speakerFilter, setSpeakerFilter, speakers,
+    moreCount, setMoreCount, stats, untrained, load,
     updateClip, updateTranscriptSegment, rerenderClip, createManualClip, generateMoreClips,
     renderClipsBatchScope, pauseJob, resumeJob, retryJob, rescoreClips, cancelJob, removeJob,
     bulkTriage, importMetrics,
@@ -28,11 +30,12 @@ export default function JobDetail() {
 
   const [feedbackFor, setFeedbackFor] = useState<Clip | null>(null);
   const [rejectFor, setRejectFor] = useState<Clip | null>(null);
+  const [studioFor, setStudioFor] = useState<Clip | null>(null);
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (feedbackFor || rejectFor || visibleClips.length === 0) return;
+      if (feedbackFor || rejectFor || studioFor || visibleClips.length === 0) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const key = e.key.toLowerCase();
@@ -47,7 +50,7 @@ export default function JobDetail() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [feedbackFor, rejectFor, selectedClipId, visibleClips, updateClip]);
+  }, [feedbackFor, rejectFor, studioFor, selectedClipId, visibleClips, updateClip]);
 
   if (loading) return <LoadingCard message="loading job…" />;
   if (!job) {
@@ -156,6 +159,22 @@ export default function JobDetail() {
           </div>
         )}
 
+        {clips.length > 0 && speakers.length > 1 && (
+          <div className="flex flex-wrap items-center gap-1.5 mb-4">
+            <span className="text-[11px] uppercase tracking-wider text-zinc-500 mr-1">Speaker:</span>
+            {(['all', ...speakers] as const).map(sp => (
+              <button
+                key={sp}
+                type="button"
+                onClick={() => setSpeakerFilter(sp)}
+                className={`chip border cursor-pointer transition-colors ${speakerFilter === sp ? 'bg-[var(--color-accent)]/15 border-[var(--color-accent)] text-[var(--color-accent)]' : 'border-[var(--color-line)] text-zinc-400'}`}
+              >
+                {sp === 'all' ? 'All speakers' : sp}
+              </button>
+            ))}
+          </div>
+        )}
+
         {clips.length > 0 && visibleClips.length === 0 && (
           <div className="card p-8 text-sm text-[var(--color-ink-mute)] mono">
             No clips match the current batch / render filter.
@@ -182,6 +201,7 @@ export default function JobDetail() {
               onReject={() => setRejectFor(c)}
               onRerender={draft => rerenderClip(c, draft)}
               onFeedback={() => setFeedbackFor(c)}
+              onStudio={() => setStudioFor(c)}
             />
           ))}
         </div>
@@ -189,6 +209,9 @@ export default function JobDetail() {
 
       {feedbackFor && (
         <FeedbackModal clip={feedbackFor} onClose={() => { setFeedbackFor(null); load(); }} />
+      )}
+      {studioFor && (
+        <ClipStudioModal job={job} clip={studioFor} onClose={() => setStudioFor(null)} onSaved={() => { void load(); }} />
       )}
       {rejectFor && (
         <RejectModal

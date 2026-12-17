@@ -140,7 +140,10 @@ export function serveStaticDist(req, res, pathname, staticDist) {
   if (!fs.existsSync(fileToServe)) return false;
 
   const ext = path.extname(fileToServe).toLowerCase();
-  const runtimeToken = getConfig().server.token;
+  const serverCfg = getConfig().server;
+  const runtimeToken = serverCfg.token && !serverCfg.authReadRoutes && serverCfg.tokens.length <= 1
+    ? serverCfg.token
+    : '';
   if (ext === '.html' && runtimeToken) {
     const html = fs.readFileSync(fileToServe, 'utf8');
     const injected = html.includes('</head>')

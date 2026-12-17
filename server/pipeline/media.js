@@ -6,12 +6,14 @@ import { resolveBinaries } from '../paths.js';
 import { escapeFfmpegFilterPath } from '../subtitles.js';
 import {
   analyzeDynamicCrop,
+  analyzeSpeakerAwareCrop,
   buildDynamicCropFilter,
   resolveCpuFallbackArgs,
   resolveVideoDecodeArgs,
   resolveVideoEncoderArgs,
 } from './framing.js';
 import { buildVideoFilter, prepareClipSubtitles, selectClipsToRender } from './media-filters.js';
+import { buildComposeFilterSpec } from './media-compose.js';
 import { detectAudioPeaks, probeMedia, probeWhisperRuntime } from './probe.js';
 import { createFfmpegProgressParser } from './progress.js';
 import { verifyRenderedOutput } from './rendered-output-check.js';
@@ -31,6 +33,14 @@ export async function renderSingleClip({
   cropPlan = null,
   renderThreads = 0,
   sourceMeta = null,
+  jobDir = null,
+  brandKit = null,
+  introMeta = null,
+  outroMeta = null,
+  overlays = [],
+  voiceover = null,
+  animatedOverlayPath = null,
+  diarizedSpeakerCount = 0,
   acquireEncodeSlot = null,
   onChild = null,
   onProgress = null,
@@ -61,44 +71,59 @@ export async function renderSingleClip({
 
   let framing = cropPlan;
   let dynamicCropExpr = null;
-  if (!isPortrait && (reframeMode === 'dynamic_crop' || reframeMode === 'split_screen')) {
-    framing = framing || await analyzeDynamicCrop({
-      sourcePath, startSec, durationSec, videoWidth: srcW, videoHeight: srcH, onChild,
-    });
-    if (reframeMode === 'dynamic_crop') {
+  if (!isPortrait && (reframeMode === 'dynamic_crop' || reframeMode === 'split_screen' || reframeMode === 'speaker_aware')) {
+    if (reframeMode === 'speaker_aware') {
+      framing = framing || await analyzeSpeakerAwareCrop({
+        sourcePath, startSec, durationSec, videoWidth: srcW, videoHeight: srcH, jobDir, clipId: clip.id, onChild,
+        diarizedSegments: clip.diarizedSegments || []
+      });
+    } else {
+      framing = framing || await analyzeDynamicCrop({
+        sourcePath, startSec, durationSec, videoWidth: srcW, videoHeight: srcH, jobDir, clipId: clip.id, onChild,
+      });
+    }
+    if (reframeMode === 'dynamic_crop' || reframeMode === 'speaker_aware') {
       dynamicCropExpr = buildDynamicCropFilter(framing.keyframes, framing.medianX);
     }
   }
-  const useDualSpeaker = Boolean(!isPortrait && framing?.dualSpeaker && srcW / Math.max(1, srcH) >= 1.55);
+  const useDualSpeaker = Boolean(!isPortrait && (framing?.dualSpeaker || (diarizedSpeakerCount >= 2 && (reframeMode === 'dynamic_crop' || reframeMode === 'speaker_aware'))) && srcW / Math.max(1, srcH) >= 1.55);
 
   const hw = await probeHardwareCapabilities();
-  const useCudaFilter = Boolean(isPortrait && getConfig().media.encoder !== 'cpu' && hw.hasCudaDecode && hw.hasNvenc && hw.hasScaleCuda);
+  const hasStudioCompose = Boolean(overlays.length > 0 || voiceover?.audio_path || animatedOverlayPath || brandKit?.logo_path || brandKit?.intro_path || brandKit?.outro_path);
+  const useCudaFilter = Boolean(!hasStudioCompose && isPortrait && getConfig().media.encoder !== 'cpu' && hw.hasCudaDecode && hw.hasNvenc && hw.hasScaleCuda);
   const videoFilter = buildVideoFilter({
     isPortrait,
     reframeMode,
     escapedAss,
+    fontsDir: brandKit?.fonts_dir || null,
     clipDuration: durationSec,
     dynamicCropExpr,
     dualSpeaker: useDualSpeaker,
+    diarizedSpeakerCount,
+    splitLayout: framing?.dualSpeakerLayout || null,
     webcamBox: framing?.webcamBox || null,
   });
   const cudaFilter = useCudaFilter
-    ? buildVideoFilter({ isPortrait, reframeMode, escapedAss, clipDuration: durationSec, useCudaScale: true })
+    ? buildVideoFilter({ isPortrait, reframeMode, escapedAss, fontsDir: brandKit?.fonts_dir || null, clipDuration: durationSec, useCudaScale: true })
     : null;
   const decodeArgs = await resolveVideoDecodeArgs({ hwaccelOutputCuda: useCudaFilter });
 
+  let expectedDurationSec = durationSec;
   const runEncodePass = async (dArgs, vArgs, vfExpr = videoFilter, useLoudnorm = true, threads = renderThreads) => {
-    const args = [
-      '-y', ...dArgs, '-ss', startSec.toFixed(3), '-i', path.resolve(sourcePath), '-t', durationSec.toFixed(3),
-      '-map', '0:v:0', '-map', '0:a:0', '-vf', vfExpr,
-    ];
-    if (threads > 0) args.push('-filter_threads', String(Math.max(1, Math.min(4, threads))));
-    if (durationSec >= 1.5) {
-      const fadeOutAt = Math.max(0.2, durationSec - 0.14).toFixed(2);
-      args.push('-af', useLoudnorm
+    const fadeOutAt = Math.max(0.2, durationSec - 0.14).toFixed(2);
+    const afBase = durationSec >= 1.5
+      ? (useLoudnorm
         ? `loudnorm=I=-16:TP=-1.5:LRA=11,afade=t=in:st=0:d=0.05,afade=t=out:st=${fadeOutAt}:d=0.14`
-        : `afade=t=in:st=0:d=0.05,afade=t=out:st=${fadeOutAt}:d=0.14`);
-    }
+        : `afade=t=in:st=0:d=0.05,afade=t=out:st=${fadeOutAt}:d=0.14`)
+      : '';
+    const spec = hasStudioCompose
+      ? buildComposeFilterSpec({ baseVideoChain: vfExpr, audioBaseFilter: afBase, clipDuration: durationSec, escapedAss, brandKit, introMeta, outroMeta, overlays, voiceover, animatedOverlayPath })
+      : null;
+    expectedDurationSec = spec?.expectedDurationSec || durationSec;
+    const args = spec
+      ? ['-y', ...(useCudaFilter ? [] : dArgs), '-ss', startSec.toFixed(3), '-t', durationSec.toFixed(3), '-i', path.resolve(sourcePath), ...spec.extraInputs, '-filter_complex', spec.filterComplex, ...spec.mapArgs]
+      : ['-y', ...dArgs, '-ss', startSec.toFixed(3), '-i', path.resolve(sourcePath), '-t', durationSec.toFixed(3), '-map', '0:v:0', '-map', '0:a:0', '-vf', vfExpr, ...(afBase ? ['-af', afBase] : [])];
+    if (threads > 0) args.push('-filter_threads', String(Math.max(1, Math.min(4, threads))));
     args.push(
       '-ac', '2', ...vArgs, '-fps_mode', 'cfr', '-avoid_negative_ts', 'make_zero',
       '-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-movflags', '+faststart',
@@ -138,7 +163,7 @@ export async function renderSingleClip({
     return r;
   });
 
-  const runFullQa = async () => verifyRenderedOutput(outputPath, { expectedDurationSec: durationSec });
+  const runFullQa = async () => verifyRenderedOutput(outputPath, { expectedDurationSec });
   let outputVerification = null;
   let outputVerificationError = null;
   const checkOutput = async r => {

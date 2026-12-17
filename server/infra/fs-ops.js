@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-export function isTransientFsLock(err) {
+function isTransientFsLock(err) {
   return err?.code === 'EPERM' || err?.code === 'EBUSY' || err?.code === 'EACCES';
 }
 

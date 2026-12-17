@@ -30,6 +30,10 @@ export function connectSocialPlatformRequest(platform: SocialPlatform) {
   });
 }
 
+export function connectBlueskyRequest(identifier: string, app_password: string) {
+  return postJson<{ account: SocialAccount }>('/api/social/accounts/bluesky/connect', { identifier, app_password });
+}
+
 export function updateAccountTemplateRequest(accountId: string, patch: Partial<PublishTemplate> & { allow_public?: boolean }) {
   return jsonRequest<{ ok: boolean; template: PublishTemplate }>(`/api/social/accounts/${accountId}/template`, 'PUT', patch);
 }

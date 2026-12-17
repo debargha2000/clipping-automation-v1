@@ -1,4 +1,12 @@
-export type SocialPlatform = 'youtube' | 'instagram' | 'facebook' | 'tiktok';
+export type SocialPlatform =
+  | 'youtube'
+  | 'instagram'
+  | 'facebook'
+  | 'tiktok'
+  | 'linkedin'
+  | 'threads'
+  | 'bluesky'
+  | 'x';
 
 export type PublishTemplate = {
   id: string;
@@ -15,7 +23,7 @@ export type PublishTemplate = {
   updated_at: string;
 };
 
-export type AccountQuotaSnapshot = {
+type AccountQuotaSnapshot = {
   accountId: string;
   platform: SocialPlatform;
   windowType: 'rolling_24h' | 'pt_midnight';
@@ -68,7 +76,7 @@ export type PlannedPublishTarget = {
   options: { privacy: string; tags?: string[]; share_to_feed?: boolean };
 };
 
-export type PublishTargetStatus =
+type PublishTargetStatus =
   | 'pending'
   | 'scheduled'
   | 'uploading'

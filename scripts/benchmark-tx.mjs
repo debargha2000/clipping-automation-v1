@@ -10,7 +10,7 @@ const REFERENCE_SENTENCES = [
   'Finally drop a comment if that secret trick helped you today.',
 ];
 
-export async function transcribeReferenceAudio({ inputPath, reference, tmpDir, tag }) {
+async function transcribeReferenceAudio({ inputPath, reference, tmpDir, tag }) {
   const { ffmpeg, python } = resolveBinaries();
   if (!ffmpeg) throw new Error('ffmpeg binary not found');
   if (!python) throw new Error('Python (.venv) binary not found');

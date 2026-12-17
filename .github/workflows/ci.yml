@@ -30,7 +30,15 @@ jobs:
         run: choco install ffmpeg -y --no-progress
 
       - run: npm ci
+      - run: npm run openapi
+      - run: npm run openapi:sdk
       - run: npm run lint
       - run: npm run build
+      - name: Check Python syntax (Linux)
+        if: runner.os == 'Linux'
+        run: python3 -m py_compile scripts/*.py
+      - name: Check Python syntax (Windows)
+        if: runner.os == 'Windows'
+        run: python -m py_compile scripts/*.py
       - run: npm test
       - run: npm run audit

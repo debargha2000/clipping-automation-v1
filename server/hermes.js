@@ -18,7 +18,7 @@ export {
   fmtTime,
   windowsTooClose,
 } from './hermes/transcript.js';
-export { extractSortedWords, snapBoundsToWords } from './hermes/word-snap.js';
+export { snapBoundsToWords } from './hermes/word-snap.js';
 export {
   normalizeCandidates,
   selectClipsHeuristicFallback,
@@ -31,8 +31,11 @@ export {
 } from './hermes/capabilities.js';
 export { buildHermesCliArgs, extractJsonArray, isHermesModelAccessError } from './hermes/prompt.js';
 export { classifyHermesFailure, clearPreflightCache, preflightHermesModel } from './hermes/preflight.js';
-export { compareScoringModels, computeBucketRanks, scoreBatchCalibrated, scoreClipCalibrated } from './hermes/calibration.js';
+export { compareScoringModels, scoreBatchCalibrated, scoreClipCalibrated } from './hermes/calibration.js';
+export { extractCreatorSignalsFromTranscript, formatCreatorContextNote, listCreatorProfiles, updateCreatorProfileFromJob, upsertCreatorProfile } from './hermes/creator-profile.js';
+export { buildPairwisePrompt, rerankCandidates } from './hermes/rerank.js';
 export {
   probeHermesCli,
+  getCachedHermesProbe,
   selectClipsWithHermes,
 } from './hermes/cli.js';

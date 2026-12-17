@@ -5,7 +5,7 @@ import { validateScoringCase } from './scoring-benchmark.js';
 import { resolveBinaries } from '../paths.js';
 import { tokenizeWords } from './benchmark-metrics.js';
 
-export const AUDIO_CASE_EXTENSIONS = ['.wav', '.mp3', '.m4a', '.mp4'];
+const AUDIO_CASE_EXTENSIONS = ['.wav', '.mp3', '.m4a', '.mp4'];
 
 async function probeAudioDuration(filePath) {
   const { ffprobe } = resolveBinaries();

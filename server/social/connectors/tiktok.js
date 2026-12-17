@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { getConfig } from '../../config.js';
-import { ProviderHttpError, socialFetchJson } from '../http-client.js';
+import { ProviderHttpError, parseProviderErrorBody, socialFetchJson } from '../http-client.js';
 
 const TOKEN_BUCKETS = new Map();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -41,7 +41,8 @@ async function uploadChunksToTikTok(uploadUrl, clipPath, chunkSize, isCancelled)
       });
       if (!res.ok) {
         const txt = await res.text().catch(() => '');
-        throw new ProviderHttpError(txt || `TikTok chunk upload HTTP ${res.status}`, { status: res.status });
+        const parsed = parseProviderErrorBody(txt);
+        throw new ProviderHttpError(parsed.message || `TikTok chunk upload HTTP ${res.status}`, { status: res.status, providerCode: parsed.code });
       }
       offset = end;
     }

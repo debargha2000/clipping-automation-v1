@@ -37,7 +37,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
 
 export function jsonRequest<T>(
   path: string,
-  method: 'POST' | 'PUT' | 'DELETE',
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   body: unknown = {}
 ): Promise<T> {
   return api<T>(path, { method, body: JSON.stringify(body) });

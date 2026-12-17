@@ -2,7 +2,7 @@
  * Word-level boundary snapping so Shorts begin at clean sentence/clause openings
  * and terminate right after complete spoken thoughts instead of mid-word cuts.
  */
-export function extractSortedWords(segments) {
+function extractSortedWords(segments) {
   const words = [];
   for (const s of segments || []) {
     if (!Array.isArray(s.words)) continue;

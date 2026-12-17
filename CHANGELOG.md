@@ -2,6 +2,25 @@
 
 All notable changes to ClipSmith are documented in this file.
 
+## [3.5.0] - 2026-12-18
+
+### Added — Agent Platform, AI Media Intelligence & Enterprise Growth
+- **Native MCP Server, CLI, & OpenAPI/SDK Tooling:**
+  - Streamable HTTP (`/mcp`) and STDIO (`scripts/mcp-stdio.mjs` / `npm run mcp`) Model Context Protocol server (`server/mcp/`) with scoped tokens (`CLIPSMITH_TOKENS`) and RFC 7591 + PKCE OAuth 2.1 registration (`server/mcp/oauth21.js`).
+  - Headless automation CLI (`scripts/cli.mjs` / `npm run cli`), OpenAPI 3.1 generator (`npm run openapi` → `docs/openapi.json`), and zero-dependency TypeScript/Python SDK builder (`npm run openapi:sdk`).
+  - Watched creator channel feeds (`server/infra/watch-channels.js`, `WatchedChannels.tsx`), HMAC-SHA256 webhooks with dead-letter retries (`server/infra/webhooks.js`), local ESM & WebAssembly plugin sandbox (`server/plugins/`), Prometheus `/metrics`, OTLP trace span ring (`/api/traces`), SSE `/api/events`, and PWA web push (`public/{manifest.webmanifest,sw.js}`, `server/social/push.js`).
+- **Speaker-Aware Framing, Studio Compositing & Multilingual Dubbing:**
+  - Acoustic multi-speaker diarization (`scripts/diarize.py`, `server/pipeline/diarize.js`), PyAV/NumPy + YuNet ONNX face tracking (`scripts/{yunet_detector,speaker_tracks,speaker_crops,analyze_speaker_framing}.py`, `face_detection_yunet_2023mar.onnx`), 2/3/4-speaker vertical split layouts (`framing-split.js`), animated caption compositing (`scripts/render-hyperframes.mjs`, `8` caption styles including `animated`), perceptual-hash deduplication (`perceptual-hash*.js`, `CLIPSMITH_PHASH_DEDUPE`), and sports heuristic detector (`scripts/sports-detect.py`, `server/pipeline/sports.js`).
+  - Creative Studio (`ClipStudioModal.tsx`, `DubbingPanel.tsx`): custom Brand Kits (`.ttf`/`.otf` fonts, logo overlays, intro/outro stitching), B-roll library with CLIP semantic matching (`clip_embed.py`, `broll*.js`, `media-compose.js`), AI voice-over (`voiceover.js`, `scripts/tts.py`), and multilingual dubbing + lip-sync (`translate.js`, `tts.js`, `lipsync.js`, `scripts/lipsync.py`).
+- **Hermes Evolution & 8-Platform Social Expansion:**
+  - Swiss-bracket pairwise reranking (`server/hermes/rerank.js`), episodic timeline chapters (`episodic.js`), creator profile extraction (`creator-profile.js`, `CreatorProfilePanel.tsx`), A/B calibration experiments, benchmark leaderboard, and anonymized weight sharing (`ab-leaderboard.js`, `HermesAbLeaderboardPanel.tsx`).
+  - Expanded publishing connectors to **8 platforms** by adding **LinkedIn**, **Threads**, **Bluesky**, and **X** alongside YouTube Shorts, Instagram Reels, Facebook Reels, and TikTok, plus responsive multi-viewport layout refinements (`PublishMobileList.tsx`, `useSwipeGesture.ts`).
+  - Optional multi-user team workspaces, RBAC roles, clip review comments, audit logs, compliance exports, OIDC/SAML SSO (`server/infra/{auth,sso}.js`, `TeamLibrary.tsx`, `TeamSettings.tsx`), and `Dockerfile` + Kubernetes/Helm manifests (`deploy/`).
+
+### Changed & Cleaned Up
+- **Lightweight Runtime:** Standardized face detection on `opencv-python-headless` + `face_detection_yunet_2023mar.onnx` (no Rust/Tauri, `nemo_toolkit`, or `ultralytics` bloat), keeping `server/`, `src/`, and `scripts/` modules strictly at `<= 250` lines and `0` production npm vulnerabilities.
+- **Surgical Dead-Code Removal & CI Fix:** Removed dead/unwired helpers, `src/lib/api-generated.ts`, `scripts/fetch-hyperframes.mjs`, `scripts/dub.py`, redundant `export` modifiers, and unused REST endpoints (`GET /api/hermes/snapshots`, `GET /api/hermes/trends`, `GET /api/broll/stock`, `GET /api/auth/me`, `POST /api/auth/logout`); split cross-platform `py_compile` steps cleanly in `.github/workflows/ci.yml` and synced `docs/` & `GETTING_STARTED.md`.
+
 ## [3.1.0] - 2026-12-16
 
 ### Added & Hardened (Reliability Roadmap Phases 1–4)

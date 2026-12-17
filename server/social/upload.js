@@ -21,7 +21,7 @@ function assertS3Config(s3) {
   }
 }
 
-export function buildSignedS3Headers({ method, endpoint, bucket, region, objectKey, accessKeyId, secretAccessKey, contentType = null, contentLength = null, query = '', now = new Date() }) {
+function buildSignedS3Headers({ method, endpoint, bucket, region, objectKey, accessKeyId, secretAccessKey, contentType = null, contentLength = null, query = '', now = new Date() }) {
   const ep = new URL(endpoint);
   const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, '');
   const dateStamp = amzDate.slice(0, 8);
@@ -59,7 +59,7 @@ export function buildSignedS3Headers({ method, endpoint, bucket, region, objectK
   };
 }
 
-export function publicUrlForObject(s3, objectKey) {
+function publicUrlForObject(s3, objectKey) {
   return `${s3.publicBaseUrl.replace(/\/+$/, '')}/${encodeS3Path(objectKey)}`;
 }
 

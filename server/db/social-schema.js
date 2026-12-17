@@ -1,8 +1,11 @@
+import { ALL_SOCIAL_PLATFORMS_SQL, migrateSocialPlatforms } from './social-migration.js';
+
 export function applySocialSchema(db) {
+  migrateSocialPlatforms(db);
   db.exec(`
     CREATE TABLE IF NOT EXISTS social_accounts (
       id TEXT PRIMARY KEY,
-      platform TEXT NOT NULL CHECK (platform IN ('youtube', 'instagram', 'facebook', 'tiktok')),
+      platform TEXT NOT NULL CHECK (platform IN (${ALL_SOCIAL_PLATFORMS_SQL})),
       external_id TEXT NOT NULL,
       parent_external_id TEXT,
       handle TEXT NOT NULL DEFAULT '',
@@ -30,10 +33,11 @@ export function applySocialSchema(db) {
 
     CREATE TABLE IF NOT EXISTS social_oauth_states (
       state TEXT PRIMARY KEY,
-      platform TEXT NOT NULL CHECK (platform IN ('youtube', 'instagram', 'facebook', 'tiktok')),
+      platform TEXT NOT NULL,
       code_verifier TEXT,
       redirect_uri TEXT NOT NULL,
       frontend_origin TEXT NOT NULL,
+      session_hash TEXT,
       created_at TEXT NOT NULL,
       expires_at TEXT NOT NULL
     );
@@ -58,7 +62,7 @@ export function applySocialSchema(db) {
       job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
       clip_id TEXT NOT NULL REFERENCES clips(id) ON DELETE CASCADE,
       account_id TEXT NOT NULL REFERENCES social_accounts(id) ON DELETE CASCADE,
-      platform TEXT NOT NULL CHECK (platform IN ('youtube', 'instagram', 'facebook', 'tiktok')),
+      platform TEXT NOT NULL CHECK (platform IN (${ALL_SOCIAL_PLATFORMS_SQL})),
       idempotency_key TEXT NOT NULL UNIQUE,
       priority_tier INTEGER NOT NULL DEFAULT 2 CHECK (priority_tier IN (1, 2, 3)),
       rendered_title TEXT NOT NULL DEFAULT '',
@@ -144,5 +148,9 @@ export function applySocialSchema(db) {
   const tgtCols = db.prepare('PRAGMA table_info(publish_targets)').all().map(c => c.name);
   if (!tgtCols.includes('clip_revision_hash')) {
     db.exec('ALTER TABLE publish_targets ADD COLUMN clip_revision_hash TEXT;');
+  }
+  const stCols = db.prepare('PRAGMA table_info(social_oauth_states)').all().map(c => c.name);
+  if (!stCols.includes('session_hash')) {
+    db.exec('ALTER TABLE social_oauth_states ADD COLUMN session_hash TEXT;');
   }
 }

@@ -38,7 +38,7 @@ export function buildYtdlpDownloadArgs({ url, jobDir, maxHeight = 1080, maxFiles
   return args;
 }
 
-export function cleanPartialSourceFiles(jobDir) {
+function cleanPartialSourceFiles(jobDir) {
   try {
     for (const f of fs.readdirSync(jobDir)) {
       if (f.startsWith('source') && (f.includes('.part') || f.endsWith('.ytdl'))) removeFileSafeSync(path.join(jobDir, f));
@@ -56,7 +56,7 @@ export function findCompletedSourceFile(jobDir, recordedPath = null) {
   }
 }
 
-export function isTransientDownloadFailure(message) {
+function isTransientDownloadFailure(message) {
   return /idle timeout|timed out|etimedout|econnreset|econnrefused|enotfound|eai_again|temporarily unavailable|http error 5\d\d|connection reset|socket hang up/i.test(String(message || ''));
 }
 
@@ -136,6 +136,9 @@ export async function downloadVodWithRecovery({
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     if (act?.pauseRequested || act?.cancelled) throw new Error('Paused by user');
+    if (attempt > 1 || resolvedUrls.length > 0) {
+      await assertPublicSourceUrl(streamUrl, { allowPrivate: allowPrivateUrls });
+    }
     const diskNote = getDiskFreeBytes(jobDir) > 0 ? ` · ${formatBytes(getDiskFreeBytes(jobDir))} free disk` : '';
     const prefix = attempt > 1 ? `Waiting for network — retrying download (${attempt}/${maxAttempts}, keeping .part)…`
       : clearedMismatch ? `Stream format changed — restarting ${maxHeight}p download…`

@@ -41,6 +41,7 @@ export function useJobDetail(id: string | undefined) {
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [batchFilter, setBatchFilter] = useState<number | 'all'>('all');
   const [renderFilter, setRenderFilter] = useState<RenderFilter>('all');
+  const [speakerFilter, setSpeakerFilter] = useState<string>('all');
   const [moreCount, setMoreCount] = useState<number>(8);
   const [untrained, setUntrained] = useState(false);
   const [hermesCli, setHermesCli] = useState<HermesCliInfo | null>(null);
@@ -80,12 +81,26 @@ export function useJobDetail(id: string | undefined) {
 
   const stats = useMemo(() => computeClipStats(clips, job?.duration_sec), [clips, job?.duration_sec]);
 
+  const speakers = useMemo(() => {
+    const uniq = new Set<string>();
+    for (const s of transcript) {
+      if (s.speaker && String(s.speaker).trim()) uniq.add(String(s.speaker).trim());
+    }
+    return [...uniq].sort();
+  }, [transcript]);
+
   const visibleClips = useMemo(() => clips.filter(c => {
     if (batchFilter !== 'all' && (c.batch_index || 1) !== batchFilter) return false;
     if (renderFilter === 'rendered' && c.render_status !== 'rendered') return false;
     if (renderFilter === 'not_rendered' && c.render_status === 'rendered') return false;
+    if (speakerFilter !== 'all') {
+      const hitsSpeaker = transcript.some(
+        s => String(s.speaker || '').trim() === speakerFilter && s.end_sec > c.start_sec && s.start_sec < c.end_sec,
+      );
+      if (!hitsSpeaker) return false;
+    }
     return true;
-  }), [clips, batchFilter, renderFilter]);
+  }), [clips, batchFilter, renderFilter, speakerFilter, transcript]);
 
   async function runBusyAction(actionKey: string, task: () => Promise<void>, { reloadOnError = false } = {}) {
     setBusyAction(actionKey);
@@ -163,7 +178,8 @@ export function useJobDetail(id: string | undefined) {
   return {
     job, stages, clips, visibleClips, transcript, hermesRuns, hermesCli, signals,
     loading, err, setErr, notice, setNotice, busyAction, batchFilter, setBatchFilter,
-    renderFilter, setRenderFilter, moreCount, setMoreCount, stats, untrained, load,
+    renderFilter, setRenderFilter, speakerFilter, setSpeakerFilter, speakers,
+    moreCount, setMoreCount, stats, untrained, load,
     ...clipActions,
     pauseJob, resumeJob, retryJob, rescoreClips, cancelJob, removeJob,
   };

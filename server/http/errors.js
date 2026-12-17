@@ -17,6 +17,12 @@ export class BadRequestError extends HttpError {
   }
 }
 
+export class UnauthorizedError extends HttpError {
+  constructor(message = 'Unauthorized', opts) {
+    super(401, message, { code: 'UNAUTHORIZED', ...opts });
+  }
+}
+
 export class ForbiddenError extends HttpError {
   constructor(message = 'Forbidden', opts) {
     super(403, message, { code: 'FORBIDDEN', ...opts });

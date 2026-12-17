@@ -7,6 +7,7 @@ import {
   detectVisualActivity,
   downsampleCurve,
 } from '../signals.js';
+import { detectSportsMoments, sportsEventsToTimeline } from '../sports.js';
 
 export function copyCachedJobArtifacts(srcJobDir, destJobDir, filenames) {
   for (const fname of filenames || []) {
@@ -58,6 +59,18 @@ export async function resolveMultimodalSignalsForJob({ job, jobDir, segments, on
 
   if (visualTimeline.length === 0 && job.source_path && fs.existsSync(job.source_path)) {
     visualTimeline = await detectVisualActivity(job.source_path, job.duration_sec, { onChild });
+    if (job.preset === 'sports' || job.sport_type) {
+      const sportEvts = await detectSportsMoments({
+        videoPath: job.source_path,
+        sport: job.sport_type || 'soccer',
+        durationSec: job.duration_sec,
+        onChild,
+      });
+      if (sportEvts.length > 0) {
+        visualTimeline = [...visualTimeline, ...sportsEventsToTimeline(sportEvts, job.duration_sec)]
+          .sort((a, b) => a.t - b.t);
+      }
+    }
     dirtySignals = true;
   }
   if (audioPeaks.length === 0 && audioTimeline.length > 0) {
@@ -82,5 +95,5 @@ export async function resolveMultimodalSignalsForJob({ job, jobDir, segments, on
       profile: multimodalProfile,
     });
   }
-  return { audioPeaks, multimodalProfile };
+  return { audioPeaks, multimodalProfile, chapters: saved.chapters || [] };
 }

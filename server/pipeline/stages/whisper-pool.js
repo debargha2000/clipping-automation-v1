@@ -59,6 +59,8 @@ export async function runParallelWhisper({
       env: {
         WHISPER_THREADS: String(threads),
         CLIPSMITH_WHISPER_RESUME: resume ? '1' : '0',
+        ...(plan?.whisperForceCpu ? { WHISPER_DEVICE: 'cpu' } : {}),
+        ...(whisperCfg.maxVramMb > 0 ? { WHISPER_MAX_VRAM_MB: String(whisperCfg.maxVramMb) } : {}),
         ...(vocabularyPrompt ? { CLIPSMITH_WHISPER_PROMPT: String(vocabularyPrompt) } : {}),
         ...(sourceLanguage ? { CLIPSMITH_WHISPER_LANG: String(sourceLanguage) } : {}),
       },
@@ -122,6 +124,8 @@ export async function runParallelWhisper({
           env: {
             WHISPER_THREADS: String(threadsPerWorker),
             CLIPSMITH_WHISPER_RESUME: resume ? '1' : '0',
+            ...(plan?.whisperForceCpu ? { WHISPER_DEVICE: 'cpu' } : {}),
+            ...(whisperCfg.maxVramMb > 0 ? { WHISPER_MAX_VRAM_MB: String(whisperCfg.maxVramMb) } : {}),
             ...(vocabularyPrompt ? { CLIPSMITH_WHISPER_PROMPT: String(vocabularyPrompt) } : {}),
             ...(sourceLanguage ? { CLIPSMITH_WHISPER_LANG: String(sourceLanguage) } : {}),
           },

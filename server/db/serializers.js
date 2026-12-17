@@ -27,6 +27,10 @@ export function serializeJob(row) {
     whisper_beam_size: row.whisper_beam_size == null ? null : Number(row.whisper_beam_size),
     vocabulary_prompt: row.vocabulary_prompt || null,
     source_language: row.source_language || null,
+    brand_kit_id: row.brand_kit_id || null,
+    creator_key: row.creator_key || null,
+    sport_type: row.sport_type || null,
+    rerank_enabled: Boolean(row.rerank_enabled),
   };
 }
 
@@ -51,6 +55,8 @@ export function serializeClip(row) {
     start_sec: Number(row.start_sec),
     end_sec: Number(row.end_sec),
     framing_x: row.framing_x == null ? null : Number(row.framing_x),
+    subtitle_style: row.subtitle_style || null,
+    episode_index: row.episode_index == null ? null : Number(row.episode_index),
     render_check: parseJson(row.render_check_json, null),
     render_checksum: row.render_checksum || null,
   };
@@ -71,6 +77,7 @@ export function serializeTranscriptSegment(row, { includeWords = true } = {}) {
     start_sec: Number(row.start_sec),
     end_sec: Number(row.end_sec),
     text: row.text,
+    speaker: row.speaker || null,
     words: includeWords ? parseJson(row.words_json, []) : [],
   };
 }

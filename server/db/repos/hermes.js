@@ -66,7 +66,7 @@ export function saveWeightSnapshot(db, { label, trigger = 'auto', retain = 50 } 
   return { id, label, trigger, feedback_count: feedbackCount, created_at: now };
 }
 
-export function listWeightSnapshots(db, limit = 20) {
+function listWeightSnapshots(db, limit = 20) {
   return db.prepare(
     'SELECT id, label, trigger, feedback_count, created_at FROM hermes_weight_snapshots ORDER BY created_at DESC LIMIT ?'
   ).all(limit);

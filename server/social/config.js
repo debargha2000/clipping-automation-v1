@@ -67,6 +67,29 @@ export function readSocialConfig(env = process.env) {
       rpmCap: readInt(env, 'TIKTOK_RPM_CAP', 5, { min: 1, max: 6 }),
       transferMode: readStr(env, 'TIKTOK_TRANSFER_MODE', 'FILE_UPLOAD').toUpperCase(),
     },
+    linkedin: {
+      clientId: readOptionalStr(env, 'LINKEDIN_CLIENT_ID'),
+      clientSecret: readOptionalStr(env, 'LINKEDIN_CLIENT_SECRET'),
+      apiBase: readStr(env, 'LINKEDIN_API_BASE', 'https://api.linkedin.com'),
+      dailyPostCap: readInt(env, 'LINKEDIN_DAILY_POST_CAP', 25, { min: 1, max: 100 }),
+    },
+    threads: {
+      appId: readOptionalStr(env, 'THREADS_APP_ID') || readOptionalStr(env, 'META_APP_ID'),
+      appSecret: readOptionalStr(env, 'THREADS_APP_SECRET') || readOptionalStr(env, 'META_APP_SECRET'),
+      apiBase: readStr(env, 'THREADS_API_BASE', 'https://graph.threads.net/v1.0'),
+      dailyPostCap: readInt(env, 'THREADS_DAILY_POST_CAP', 40, { min: 1, max: 250 }),
+    },
+    bluesky: {
+      pdsBase: readStr(env, 'BLUESKY_PDS_BASE', 'https://bsky.social'),
+      dailyPostCap: readInt(env, 'BLUESKY_DAILY_POST_CAP', 30, { min: 1, max: 150 }),
+    },
+    x: {
+      clientId: readOptionalStr(env, 'X_CLIENT_ID'),
+      clientSecret: readOptionalStr(env, 'X_CLIENT_SECRET'),
+      apiBase: readStr(env, 'X_API_BASE', 'https://api.twitter.com'),
+      uploadBase: readStr(env, 'X_UPLOAD_BASE', 'https://upload.twitter.com'),
+      dailyPostCap: readInt(env, 'X_DAILY_POST_CAP', 50, { min: 1, max: 300 }),
+    },
     s3: {
       endpoint: readOptionalStr(env, 'CLIPSMITH_S3_ENDPOINT'),
       region: readStr(env, 'CLIPSMITH_S3_REGION', 'auto'),

@@ -97,11 +97,12 @@ test('Headless browser DOM smoke test across all SPA routes and interactive time
   let chromeProc;
   let cdp;
   try {
-    const app = createApp({ dbPath, disableWorker: true, distDir: path.join(PROJECT_ROOT, 'dist') });
+    const testDb = getDb(dbPath);
+    const app = createApp({ dbPath, disableWorker: true, distDir: path.join(PROJECT_ROOT, 'dist'), db: testDb });
     await new Promise(resolve => { server = app.listen(0, '127.0.0.1', resolve); });
     const { port } = server.address();
     const base = `http://127.0.0.1:${port}`;
-    const db = getDb();
+    const db = testDb;
 
     // Seed a completed job with multimodal signals & 2 batches (rendered + on-demand)
     const bundle = createJobRecord(db, {
@@ -302,6 +303,9 @@ test('Headless browser DOM smoke test across all SPA routes and interactive time
       { path: '/new', marker: 'New clip batch job' },
       { path: `/jobs/${bundle.job.id}`, marker: 'Candidate Clips' },
       { path: '/hermes', marker: 'Learned heuristics' },
+      { path: '/watched-channels', marker: 'Watched Channels' },
+      { path: '/team', marker: 'Team & Access Settings' },
+      { path: '/library', marker: 'Team Asset Library' },
       { path: '/setup', marker: 'System & Pipeline Status' },
       { path: '/social', marker: 'Connected Accounts' },
       { path: '/publish', marker: 'Publish Queue' },

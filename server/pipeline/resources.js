@@ -175,11 +175,11 @@ export async function computeResourcePlan({
     ? cfg.media.framingConcurrency
     : Math.max(1, Math.min(mode === 'max' ? 10 : mode === 'eco' ? 2 : 6, Math.floor(cpuBudget / 2), Math.floor(usableRamMb / 280)));
 
-  const whisperWorkers = cfg.whisper.workers > 0
-    ? cfg.whisper.workers
-    : whisperCuda
-      ? (mode === 'max' && hw.vramFreeMb >= 2600 ? 2 : 1)
-      : Math.max(1, Math.min(mode === 'max' ? 4 : 3, Math.floor(cpuBudget / 4), Math.floor(usableRamMb / 1050)));
+  const cpuWhisperDefault = Math.max(1, Math.min(mode === 'max' ? 4 : 3, Math.floor(cpuBudget / 4), Math.floor(usableRamMb / 1050)));
+  const lowFreeVram = Boolean(whisperCuda && hw.vramFreeMb > 0 && (hw.vramFreeMb < 1100 || (cfg.whisper.maxVramMb > 0 && hw.vramFreeMb < Math.min(1800, Math.round(cfg.whisper.maxVramMb * 0.45)))));
+  const whisperForceCpu = cfg.whisper.workers <= 0 && lowFreeVram;
+  const whisperWorkers = cfg.whisper.workers > 0 ? cfg.whisper.workers
+    : (whisperCuda && !whisperForceCpu) ? (mode === 'max' && hw.vramFreeMb >= 2600 ? 2 : 1) : cpuWhisperDefault;
 
   const jobConcurrency = cfg.media.jobConcurrency > 0
     ? cfg.media.jobConcurrency
@@ -206,6 +206,7 @@ export async function computeResourcePlan({
     renderWorkers,
     framingWorkers,
     whisperWorkers,
+    whisperForceCpu,
     jobConcurrency,
     ffmpegThreadsPerWorker,
     nvencProfile,

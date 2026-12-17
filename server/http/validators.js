@@ -5,6 +5,7 @@ import { COUNT_LIMITS } from '../db/constants.js';
 import { getClipById, getJobBundle } from '../db/repositories.js';
 import { canonicalizeStreamUrl } from '../infra/fs-cache.js';
 import { isPathInside } from '../infra/fs-ops.js';
+import { isPrivateHostname } from '../infra/url-guard.js';
 import { isJobActive } from '../pipeline/queue.js';
 import {
   parseBoundedInteger,
@@ -100,6 +101,9 @@ export function parseCreateJobInput(body, dirs) {
     }
     if (!['http:', 'https:'].includes(parsed.protocol)) {
       throw new BadRequestError(`Unsupported URL scheme "${parsed.protocol}". Only http/https links or local files are allowed.`);
+    }
+    if (!getConfig().server.allowPrivateUrls && isPrivateHostname(parsed.hostname)) {
+      throw new BadRequestError(`Blocked source URL: host "${parsed.hostname}" is private, loopback, or reserved.`);
     }
     if (body.authorized !== true) {
       throw new BadRequestError('Please confirm you own or have permission to process this stream link.');

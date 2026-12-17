@@ -3,8 +3,8 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { getDiskFreeBytes } from './fs-ops.js';
 
-export const BACKUP_MANIFEST_NAME = 'backup.json';
-export const BACKUP_FORMAT_VERSION = 1;
+const BACKUP_MANIFEST_NAME = 'backup.json';
+const BACKUP_FORMAT_VERSION = 1;
 
 function isPathInsideOrEqual(candidate, root) {
   const resolvedCandidate = path.resolve(candidate);
@@ -73,6 +73,30 @@ function checkDatabaseIntegrity(dbPath) {
   }
 }
 
+function resolveContainedBackupPath(rootDir, relPath, label) {
+  const full = path.resolve(rootDir, String(relPath || ''));
+  if (!isPathInsideOrEqual(full, rootDir) || full === path.resolve(rootDir)) {
+    throw new Error(`Invalid backup ${label} path "${relPath}" escapes backup directory.`);
+  }
+  if (fs.existsSync(full) && fs.lstatSync(full).isSymbolicLink()) {
+    throw new Error(`Refusing symbolic link inside backup ${label}: ${relPath}`);
+  }
+  return full;
+}
+
+function assertNoEscapingSymlinks(rootDir) {
+  if (!fs.existsSync(rootDir)) return;
+  const stack = [rootDir];
+  while (stack.length > 0) {
+    const cur = stack.pop();
+    for (const entry of fs.readdirSync(cur, { withFileTypes: true })) {
+      const full = path.join(cur, entry.name);
+      if (entry.isSymbolicLink()) throw new Error(`Refusing symlink in backup archive: ${entry.name}`);
+      if (entry.isDirectory()) stack.push(full);
+    }
+  }
+}
+
 export function validateBackupDir(backupDir) {
   const resolvedBackup = path.resolve(backupDir);
   const manifestPath = path.join(resolvedBackup, BACKUP_MANIFEST_NAME);
@@ -87,7 +111,7 @@ export function validateBackupDir(backupDir) {
     throw new Error(`Unsupported backup format version: ${manifest.version}`);
   }
   if (manifest.db?.file) {
-    const dbSnapshot = path.join(resolvedBackup, manifest.db.file);
+    const dbSnapshot = resolveContainedBackupPath(resolvedBackup, manifest.db.file, 'database');
     if (!fs.existsSync(dbSnapshot)) throw new Error(`Backup database snapshot missing: ${manifest.db.file}`);
   }
   return { backupDir: resolvedBackup, manifest };
@@ -170,13 +194,14 @@ export function restoreDataBackup({ backupDir, dataDir, force = false }) {
   fs.mkdirSync(stagingDir, { recursive: true });
   try {
     if (manifest.db?.file) {
-      fs.mkdirSync(path.join(stagingDir, 'db'), { recursive: true });
-      fs.copyFileSync(path.join(resolvedBackup, manifest.db.file), path.join(stagingDir, 'clipsmith.db'));
+      const dbSrc = resolveContainedBackupPath(resolvedBackup, manifest.db.file, 'database');
+      fs.copyFileSync(dbSrc, path.join(stagingDir, 'clipsmith.db'));
     }
     // Physical layout in the backup mirrors dataDir subdirectories.
     for (const subdir of ['jobs', 'uploads']) {
       const srcDir = path.join(resolvedBackup, subdir);
       if (fs.existsSync(srcDir)) {
+        assertNoEscapingSymlinks(srcDir);
         fs.cpSync(srcDir, path.join(stagingDir, subdir), { recursive: true, dereference: false });
       }
     }

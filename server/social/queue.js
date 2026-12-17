@@ -6,6 +6,8 @@ import {
   updatePublishTarget, updateSocialAccountStatus,
 } from '../db/repositories.js';
 import { computeFileSha256 } from '../infra/fs-cache.js';
+import { emitDomainEvent } from '../infra/events.js';
+import { runPluginHook } from '../plugins/manager.js';
 import { getConnector } from './connectors/index.js';
 import { isCancellationPending, isCancellationRetryBlocked, markPublishCancelled, settlePublishCancellation } from './cancel.js';
 import { applyPublishResult, checkPublishApprovalFreshness } from './publish-outcome.js';
@@ -24,7 +26,7 @@ function perAccountConcurrencyCap(platform) {
   return platform === 'tiktok' ? 1 : 2;
 }
 
-export function stopSocialScheduler() {
+function stopSocialScheduler() {
   if (_tickTimer) {
     clearInterval(_tickTimer);
     _tickTimer = null;
@@ -107,6 +109,7 @@ export async function executePublishTarget(db, targetId, { isCancelled = null } 
 
   const now = new Date().toISOString();
   const leaseUntil = new Date(Date.now() + 10 * 60_000).toISOString();
+  const deadlineAt = Date.now() + 9 * 60_000;
   const claimed = claimPublishTarget(db, targetId, now, leaseUntil);
   if (!claimed) return getPublishTarget(db, targetId);
   const nextAttempt = claimed.attempts;
@@ -117,6 +120,7 @@ export async function executePublishTarget(db, targetId, { isCancelled = null } 
   const recordAttempt = att => recordPublishAttempt(db, { ...att, target_id: targetId, attempt_num: nextAttempt, provider_message: redactSecretText(att.provider_message || '') });
 
   let latestTarget = claimed;
+  let deadlineTimer = null;
   try {
     const accessToken = await getValidAccessToken(db, account, (acc, rt) => refreshProviderAccessToken(acc, rt, cfg));
     if (shouldCancel()) throw new Error('Cancelled');
@@ -131,6 +135,7 @@ export async function executePublishTarget(db, targetId, { isCancelled = null } 
           last_error: 'The provider may have accepted this post, but its remote state could not be verified. Check the account before retrying.',
         });
       }
+      if (existing.failed) throw new Error(existing.error || 'Provider rejected upload during remote verification.');
       if (existing.containerExpired && latestTarget.options?.container_id) {
         const nextOpts = { ...latestTarget.options };
         delete nextOpts.container_id;
@@ -153,7 +158,7 @@ export async function executePublishTarget(db, targetId, { isCancelled = null } 
     }
 
     let stagedMediaUrl = latestTarget.public_media_url || null;
-    const needsPublicUrl = target.platform === 'instagram'
+    const needsPublicUrl = ['instagram', 'threads'].includes(target.platform)
       || (target.platform === 'facebook' && Boolean(cfg.s3.endpoint))
       || (target.platform === 'tiktok' && cfg.tiktok.transferMode === 'PULL_FROM_URL');
     if (needsPublicUrl) {
@@ -165,20 +170,20 @@ export async function executePublishTarget(db, targetId, { isCancelled = null } 
     }
     if (shouldCancel()) throw new Error('Cancelled');
 
-    const res = await connector.uploadAndPublish({
-      target: latestTarget,
-      clipPath: clip.render_path,
-      account,
-      template,
-      accessToken,
-      stagedMediaUrl,
-      persistOptions,
-      recordAttempt,
-      isCancelled: shouldCancel,
+    const hookCtx = await runPluginHook('pre_publish', { target: latestTarget, account, clip, stagedMediaUrl, template });
+    const publishPromise = connector.uploadAndPublish({
+      target: hookCtx.target || latestTarget, clipPath: clip.render_path, account, template: hookCtx.template || template, accessToken, stagedMediaUrl: hookCtx.stagedMediaUrl ?? stagedMediaUrl,
+      persistOptions, recordAttempt, isCancelled: () => shouldCancel() || Date.now() > deadlineAt, deadlineAt,
     });
+    const deadlinePromise = new Promise((_, rej) => {
+      deadlineTimer = setTimeout(() => rej(Object.assign(new Error('Publish attempt exceeded 9m deadline before lease expiry'), { httpStatus: 408, outcome: 'transient_error' })), Math.max(1000, deadlineAt - Date.now()));
+      deadlineTimer.unref?.();
+    });
+    const res = await Promise.race([publishPromise, deadlinePromise]);
 
     const publishedAt = new Date().toISOString();
     latestTarget = applyPublishResult(db, { targetId, account, result: res, publishedAt });
+    emitDomainEvent('publish:published', { target_id: targetId, clip_id: target.clip_id, platform: target.platform, remote_id: latestTarget?.remote_id });
     return latestTarget;
   } catch (err) {
     const cleanErr = redactSecretText(err?.message || 'Publish failed');
@@ -200,19 +205,12 @@ export async function executePublishTarget(db, targetId, { isCancelled = null } 
 
     if (outcome === 'auth_error') {
       updateSocialAccountStatus(db, account.id, { status: 'reauth_required', last_error: cleanErr.slice(0, 240) });
-      latestTarget = updatePublishTarget(db, targetId, { status: 'paused', locked_until: null, last_error_code: err?.providerCode || 'AUTH', last_error: cleanErr.slice(0, 320) });
-      return latestTarget;
+      return updatePublishTarget(db, targetId, { status: 'paused', locked_until: null, last_error_code: err?.providerCode || 'AUTH', last_error: cleanErr.slice(0, 320) });
     }
-
     const exhausted = outcome === 'permanent_error' || nextAttempt >= Number(target.max_attempts || 5);
     if (exhausted && outcome !== 'rate_limited') {
-      latestTarget = updatePublishTarget(db, targetId, {
-        status: 'dead_letter',
-        locked_until: null,
-        last_error_code: err?.providerCode || String(err?.httpStatus || 'ERR'),
-        last_error: cleanErr.slice(0, 320),
-      });
-      return latestTarget;
+      emitDomainEvent('publish:failed', { target_id: targetId, clip_id: target.clip_id, platform: target.platform, outcome, error: cleanErr.slice(0, 200) });
+      return updatePublishTarget(db, targetId, { status: 'dead_letter', locked_until: null, last_error_code: err?.providerCode || String(err?.httpStatus || 'ERR'), last_error: cleanErr.slice(0, 320) });
     }
 
     const baseDelaySec = outcome === 'rate_limited'
@@ -230,6 +228,7 @@ export async function executePublishTarget(db, targetId, { isCancelled = null } 
     });
     return latestTarget;
   } finally {
+    if (deadlineTimer) clearTimeout(deadlineTimer);
     const refreshed = getPublishTarget(db, targetId);
     if (refreshed && (['published', 'dead_letter', 'cancelled'].includes(refreshed.status) || refreshed.last_error_code === 'REMOTE_UNPUBLISHED')) {
       await cleanupStagedObjectIfUnused(db, refreshed).catch(() => {});

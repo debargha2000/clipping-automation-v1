@@ -8,6 +8,9 @@ import Hermes from './pages/Hermes';
 import PublishQueue from './pages/PublishQueue';
 import Setup from './pages/Setup';
 import SocialAccounts from './pages/SocialAccounts';
+import TeamLibrary from './pages/TeamLibrary';
+import TeamSettings from './pages/TeamSettings';
+import WatchedChannels from './pages/WatchedChannels';
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
   state = { error: null as string | null };
@@ -52,6 +55,9 @@ export default function App() {
             <Route path="/social" element={<SocialAccounts />} />
             <Route path="/publish" element={<PublishQueue />} />
             <Route path="/hermes" element={<Hermes />} />
+            <Route path="/watched-channels" element={<WatchedChannels />} />
+            <Route path="/team" element={<TeamSettings />} />
+            <Route path="/library" element={<TeamLibrary />} />
             <Route path="/setup" element={<Setup />} />
             <Route path="*" element={<NotFound />} />
           </Routes>

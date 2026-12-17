@@ -4,6 +4,7 @@ import { AlertTriangle, Captions, CheckCircle2, Cpu, Database, Download, HardDri
 import { LoadingCard, StatCard, StatusChip } from '../components/ui/Primitives';
 import { ErrorBanner } from '../components/ui/StatusBanner';
 import { usePolling } from '../hooks/usePolling';
+import { IntegrationsPanel } from '../components/system/IntegrationsPanel';
 import { errMsg, fetchAllStorage, fetchBackups, fetchHealth, fetchSocialHealth, formatBytes, createBackupRequest, type BackupSnapshotInfo, type HealthInfo, type SocialHealth, type StorageOverview } from '../lib/api';
 
 export default function Setup() {
@@ -62,8 +63,8 @@ export default function Setup() {
         ...(socialHealth ? [{
           icon: Share2,
           title: 'Multi-account Social Publisher',
-          ok: socialHealth.enabled && (socialHealth.platforms.youtube || socialHealth.platforms.instagram || socialHealth.platforms.facebook || socialHealth.platforms.tiktok),
-          detail: `Scheduler: ${socialHealth.enabled ? 'active' : 'off (set CLIPSMITH_SOCIAL_ENABLED=1)'} · S3/R2 staging: ${socialHealth.platforms.s3Configured ? 'configured' : 'unset'} · Privacy lock: ${socialHealth.privacyLock ? 'ON' : 'OFF'} · Ready OAuth: ${(['youtube', 'instagram', 'facebook', 'tiktok'] as const).filter(k => socialHealth.platforms[k]).join(', ') || 'none (configure .env)'}`,
+          ok: socialHealth.enabled && (['youtube', 'instagram', 'facebook', 'tiktok', 'linkedin', 'threads', 'bluesky', 'x'] as const).some(k => Boolean(socialHealth.platforms[k])),
+          detail: `Scheduler: ${socialHealth.enabled ? 'active' : 'off (set CLIPSMITH_SOCIAL_ENABLED=1)'} · S3/R2 staging: ${socialHealth.platforms.s3Configured ? 'configured' : 'unset'} · Privacy lock: ${socialHealth.privacyLock ? 'ON' : 'OFF'} · Ready OAuth: ${(['youtube', 'instagram', 'facebook', 'tiktok', 'linkedin', 'threads', 'bluesky', 'x'] as const).filter(k => Boolean(socialHealth.platforms[k])).join(', ') || 'none (configure .env)'}`,
         }] : []),
       ]
     : [];
@@ -195,8 +196,11 @@ export default function Setup() {
           <li><strong className="text-[var(--color-ink)]">Hermes CLI:</strong> uses your existing <span className="mono">hermes</span> CLI auth &amp; configured model/provider (<span className="mono">hermes status</span>). If offline or rate-limited, ClipSmith falls back to local transcript+audio scoring and logs the fallback explicitly.</li>
           <li><strong className="text-[var(--color-ink)]">Live streams:</strong> active live streams must finish before processing; ClipSmith checks <span className="mono">is_live</span> via <span className="mono">yt-dlp</span> and rejects active live URLs with an actionable error.</li>
           <li><strong className="text-[var(--color-ink)]">Social publishing &amp; OAuth:</strong> configure provider client IDs/secrets in <span className="mono">.env</span> and connect accounts on <Link to="/social" className="text-[var(--color-accent)] underline">/social</Link> (Instagram Reels also requires public HTTPS S3/R2 staging; <span className="mono">CLIPSMITH_SOCIAL_PRIVACY_LOCK=1</span> keeps uploads private until relaxed).</li>
+          <li><strong className="text-[var(--color-ink)]">Enterprise &amp; Automation portals:</strong> configure RSS <Link to="/watched-channels" className="text-[var(--color-accent)] underline">/watched-channels</Link>, workspace RBAC &amp; API keys at <Link to="/team" className="text-[var(--color-accent)] underline">/team</Link>, and shared assets at <Link to="/library" className="text-[var(--color-accent)] underline">/library</Link>.</li>
         </ul>
       </section>
+
+      <IntegrationsPanel />
     </div>
   );
 }

@@ -6,6 +6,7 @@ import { SocialSetupGuide } from '../components/social/SocialSetupGuide';
 import { LoadingCard, StatusChip } from '../components/ui/Primitives';
 import { ErrorBanner, NoticeBanner } from '../components/ui/StatusBanner';
 import {
+  connectBlueskyRequest,
   connectSocialPlatformRequest,
   disconnectAccountRequest,
   errMsg,
@@ -20,6 +21,10 @@ const PLATFORM_META: Array<{ key: SocialPlatform; label: string; capHint: string
   { key: 'instagram', label: 'Instagram Reels', capHint: 'Keep < 40/24h rolling (requires S3/R2)' },
   { key: 'facebook', label: 'Facebook Reels', capHint: 'Pages only · Keep < 25/24h rolling' },
   { key: 'tiktok', label: 'TikTok Direct', capHint: 'Audited video.publish · < 12/creator/24h' },
+  { key: 'linkedin', label: 'LinkedIn Video', capHint: 'REST Videos API · < 25/24h rolling' },
+  { key: 'threads', label: 'Meta Threads', capHint: 'Reels Video Graph API · requires S3/R2' },
+  { key: 'bluesky', label: 'Bluesky ATProto', capHint: 'Direct video blob · App Password login' },
+  { key: 'x', label: 'X (Twitter) Video', capHint: 'Chunked media v2 · < 50/24h rolling' },
 ];
 
 export default function SocialAccounts() {
@@ -61,6 +66,19 @@ export default function SocialAccounts() {
   async function startConnect(platform: SocialPlatform) {
     if (accounts.some(a => a.platform === platform)) {
       if (!confirm(`A ${platform} account is already connected. Reconnecting may replace its stored OAuth tokens. Continue?`)) return;
+    }
+    if (platform === 'bluesky') {
+      const handle = prompt('Bluesky handle or email (e.g. name.bsky.social):');
+      const pass = handle ? prompt('Bluesky App Password:') : null;
+      if (!handle || !pass) return;
+      setBusy('connect:bluesky');
+      setErr(null);
+      try {
+        const res = await connectBlueskyRequest(handle, pass);
+        setNotice(`Connected Bluesky account ${res.account.handle}`);
+        await load();
+      } catch (e: unknown) { setErr(errMsg(e)); } finally { setBusy(null); }
+      return;
     }
     setBusy(`connect:${platform}`);
     setErr(null);

@@ -42,7 +42,7 @@ export async function probeMedia(filePath, { onChild = null } = {}) {
   if (!ffprobe) throw new Error('ffprobe binary not found');
   const res = await runProcess(ffprobe, [
     '-v', 'error',
-    '-show_entries', 'format=duration,size,start_time:stream=codec_type,width,height:stream_side_data=side_type,rotation',
+    '-show_entries', 'format=duration,size,start_time:format_tags:stream=codec_type,width,height:stream_side_data=side_type,rotation',
     '-of', 'json',
     filePath,
   ], { onChild });
@@ -64,12 +64,18 @@ export async function probeMedia(filePath, { onChild = null } = {}) {
   if (Math.abs(rotation) === 90 && width > 0 && height > 0) {
     [width, height] = [height, width];
   }
+  const rawTags = JSON.stringify(info.format?.tags || {});
+  const isVerticalLive = Boolean(
+    (width > 0 && height > 0 && width <= height && height / Math.max(1, width) >= 1.6)
+    || /vertical[\s_-]*live|dual[\s_-]*format/i.test(rawTags),
+  );
   return {
     durationSec,
     width,
     height,
     hasAudio: Boolean(audioStream),
     startTime: Number(info.format?.start_time || 0) || 0,
+    isVerticalLive,
   };
 }
 

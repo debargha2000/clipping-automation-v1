@@ -3,13 +3,15 @@
 Turn a local recording or a finished VOD URL into a batch of vertical
 (1080x1920) Shorts clips — locally, with no paid transcription APIs.
 
-Pipeline: **ingest** (local file upload or strict continuous non-HLS `yt-dlp` VOD download + YouTube `heatmap`/chapters, live byte progress, continuity guard + local source/transcript cache reuse) → **transcribe & signal profiling** (FFmpeg 16 kHz WAV + multi-threaded faster-whisper word timestamps + NumPy 1 Hz acoustic dynamics + parallel FFmpeg `scdet` visual scene/motion analysis) → **score** (bounded-parallel chaptered peak-anchored selection via Hermes CLI `medium` reasoning default with multimodal hotspots & learned heuristic weights, skipping filler chapters in `all_best` mode) → **cut/edit** (setup→climax→payoff + word/sentence breath snapping, karaoke/bold/clean ASS+SRT captions, manual timeline trimming & horizontal crop focus) → **render** (time-stratified Top-N upfront + on-demand 9:16 `dynamic_crop` / `blur_fit` / `center_crop` / `split_screen` H.264 MP4 with auto `h264_nvenc` GPU acceleration, A/V sync verification, silence/black/loudness QA warnings) → **package & publish** (SHA-256 verified `/media` streaming, per-clip MP4/SRT downloads, batch ZIP with manifest, and multi-account OAuth batch publishing to YouTube Shorts, Instagram Reels, Facebook Reels, and TikTok).
+> **New here?** Read **[GETTING_STARTED.md](GETTING_STARTED.md)** for a plain-English, step-by-step walkthrough of setting up ClipSmith on your own PC, connecting all 8 social platforms, and enabling optional Studio & automation add-ons.
+
+Pipeline: **ingest** (local file upload or strict continuous non-HLS `yt-dlp` VOD download + YouTube `heatmap`/chapters, live byte progress, continuity guard + optional parallel audio/Whisper overlap + local source/transcript cache reuse) → **transcribe & signal profiling** (FFmpeg 16 kHz WAV + multi-threaded faster-whisper word timestamps + multi-speaker diarization + NumPy 1 Hz acoustic dynamics + parallel FFmpeg `scdet` visual scene/motion analysis) → **score** (bounded-parallel chaptered peak-anchored or episodic selection via Hermes CLI `medium` reasoning default with multimodal hotspots, pairwise reranking & learned heuristic weights, skipping filler chapters in `all_best` mode) → **cut/edit** (setup→climax→payoff + word/sentence breath snapping, 8 ASS caption styles + SRT, Brand Kits, B-roll overlays, AI voice-over, multilingual dubbing & optional lip-sync, manual timeline trimming & horizontal crop focus) → **render** (time-stratified Top-N upfront + on-demand 9:16 `dynamic_crop` / `blur_fit` / `center_crop` / `split_screen` / `speaker_aware` H.264 MP4 with auto `h264_nvenc` GPU acceleration, YuNet/PyAV tracking, persistent framing cache, A/V sync verification, silence/black/loudness QA warnings) → **package & publish** (SHA-256 verified `/media` streaming, per-clip MP4/SRT downloads, batch ZIP with manifest, and multi-account OAuth batch publishing to YouTube Shorts, Instagram Reels, Facebook Reels, TikTok, LinkedIn, Threads, Bluesky, and X).
 
 Approving/rejecting clips, editing trims/horizontal framing, and syncing or entering
 post-publish metrics trains the heuristic memory weights in SQLite; re-scoring
 re-ranks clips with the updated weights. Clip identity (and its feedback history)
 is preserved across re-scores of the same window. See [CHANGELOG.md](CHANGELOG.md)
-for release history (`v3.1.0`).
+for release history (`v3.5`).
 
 ## Requirements
 
@@ -17,7 +19,7 @@ for release history (`v3.1.0`).
 - **FFmpeg + FFprobe** on PATH
 - **yt-dlp** on PATH (or `YTDLP_BIN`) — only needed for URL jobs
 - **Python ≥ 3.10 + `uv`** — `npm run dev` bootstraps `.venv` from
-  `requirements.txt` automatically (pinned faster-whisper)
+  `requirements.txt` automatically (`faster-whisper`, `numpy`, and `opencv-python-headless` with bundled YuNet ONNX)
 - **Hermes Agent CLI** on PATH (optional — without it, clip selection uses
   the local heuristic fallback and says so in the run log)
 - A cached faster-whisper model (downloaded once on first use if missing;
@@ -45,11 +47,11 @@ for the modular server/frontend/test structure and enterprise coding standards.
 
 Connect platforms once, then publish clips from any job without manual exports.
 
-- **Connect**: Social Accounts page → OAuth for YouTube (Google Cloud Web client), Facebook Pages + Instagram Reels (Meta app), and TikTok (Direct Post). Credentials are encrypted in a local vault; the master key lives outside the data directory or in `CLIPSMITH_SOCIAL_KEY`.
+- **Connect**: Social Accounts page → OAuth / app credentials for YouTube, Facebook Pages, Instagram Reels, TikTok, LinkedIn, Threads, Bluesky (app password), and X. Credentials are encrypted in a local AES-256-GCM vault; the master key lives outside the data directory or in `CLIPSMITH_SOCIAL_KEY` (with HKDF per-user isolation when `CLIPSMITH_MULTI_USER=1`).
 - **Plan**: Job detail → Publish matrix — pick clips and accounts, set per-account templates (caption/title/hashtags/privacy/cover), choose schedule times, and preview the plan before queuing.
 - **Publish**: the background scheduler drains due targets, stages media to S3/R2 (required for Instagram Reels, optional for Facebook/TikTok pull), respects per-account and platform caps, records every attempt, and pulls metrics back when available.
 - **Safety**: `CLIPSMITH_SOCIAL_PRIVACY_LOCK=1` forces private/unlisted/UNPUBLISHED/SELF_ONLY uploads until you disable it. App-level caps default well below platform limits (YouTube 90 uploads/day and 9,000 units, Instagram 40 posts/300 containers, Facebook 25 Reels, TikTok 12 posts at 5 RPM).
-- **Limits**: single-user only — no per-user data isolation; the queue needs the server running (`CLIPSMITH_SOCIAL_ENABLED=1`). See `.env.example` for every key.
+- **Limits**: Single-user zero-login mode is the default (`CLIPSMITH_MULTI_USER=0`); set `CLIPSMITH_MULTI_USER=1` to enable multi-user RBAC (`owner`/`editor`/`publisher`/`viewer`), OIDC/SAML SSO, audit logs, and per-user data/vault isolation. The publishing queue needs the server running (`CLIPSMITH_SOCIAL_ENABLED=1`). See `.env.example` for every key.
 
 ## Tests
 
@@ -116,16 +118,16 @@ SSRF/source rules apply.
 
 ## Multi-Account Social Publishing (`/social` & `/publish`)
 
-ClipSmith v3 includes an automated batch publisher for distributing rendered clips across connected creator accounts:
+ClipSmith v3.5 includes an automated batch publisher for distributing rendered clips across connected creator accounts:
 
-- **Supported platforms:** **YouTube Shorts** (`youtube.upload`, `youtube.readonly`), **Instagram Reels** (Instagram Professional account linked to a Facebook Page, requires public HTTPS S3/R2 staging), **Facebook Reels** (Pages), and **TikTok Direct Post** (`FILE_UPLOAD` chunked transfer or `PULL_FROM_URL`).
+- **Supported platforms (8):** **YouTube Shorts** (`youtube.upload`, `youtube.readonly`), **Instagram Reels** (Instagram Professional account linked to a Facebook Page, requires public HTTPS S3/R2 staging), **Facebook Reels** (Pages), **TikTok Direct Post** (`FILE_UPLOAD` chunked transfer or `PULL_FROM_URL`), **LinkedIn**, **Threads** (requires public HTTPS S3/R2 staging), **Bluesky** (app password), and **X**.
 - **Encrypted Credential Vault:** OAuth 2.0 PKCE tokens are encrypted with AES-256-GCM (`CLIPSMITH_SOCIAL_KEY` or `%LOCALAPPDATA%\ClipSmith\social-vault.key` on Windows), refreshed with in-flight deduplication, and redacted from error logs and API responses.
 - **In-App OAuth Checklist & Fan-Out Matrix:** `/social` displays per-platform credential status, exact copyable callback URLs, quota meters, and per-account caption/hashtag/spacing templates (enforcing distinct normalized captions per clip across accounts). `/jobs/:id` provides a clip-by-account **Publish Matrix** with dry-run scheduling before queueing.
 - **Safety Lock & Rate Governance:** `CLIPSMITH_SOCIAL_ENABLED=1` activates the queue dispatcher; `CLIPSMITH_SOCIAL_PRIVACY_LOCK=1` (default) clamps uploads to `private` / `unlisted` / `UNPUBLISHED` / `SELF_ONLY` until explicitly set to `0` (triggering a persistent warning banner across pages). Every queued target binds `clip_revision_hash` so rejected or edited clips pause as `APPROVAL_STALE`, distinguishes configured safety caps from live provider probes in `/social`, verifies remote container state before retrying IG publishes, and enforces 24h/PT-midnight spacing + 4-hour S3/R2 TTL pruning (`CLIPSMITH_SOCIAL_S3_TTL_HOURS`).
 - **Diagnostics & Release Gate:** `/setup` and `/jobs/:id` offer one-click redacted JSON diagnostic exports (`/api/diagnostics`, `/api/jobs/:id/diagnostics`); see [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) before unlocking public publishing.
 - **Post-Publish Analytics Sync:** Click **Sync stats** in `/publish` (or wait for the 4-hour periodic sync / enter metrics manually in the target inspector) to pull views, likes, comments, and shares from YouTube, Instagram, and Facebook into `publish_metrics` (`source = 'api_sync'`) and feed them back into `hermes_memory`. *(TikTok remains manual unless `video.list` scope is added and approved.)*
 
-Multi-user accounts and per-user server isolation are **not** implemented — those need explicit product decisions rather than single-operator defaults.
+Single-user zero-login mode is the default; enable `CLIPSMITH_MULTI_USER=1` (plus `CLIPSMITH_OIDC_*` / `CLIPSMITH_SAML_*`) for multi-user workspaces, RBAC roles, audit logs, and per-user HKDF/directory isolation. Native automation interfaces include the built-in MCP server (`/mcp` with Bearer scopes or OAuth 2.1 DCR+PKCE + `scripts/mcp-stdio.mjs`), headless CLI (`clipsmith` / `scripts/cli.mjs`), event webhooks, local/WASM plugins, Prometheus `/metrics`, and OTLP traces (`/api/traces`). See [docs/API.md](docs/API.md), [docs/PLUGINS.md](docs/PLUGINS.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 A small labeled corpus ships under `benchmarks/` (regenerate with
 `npm run corpus`; Windows speech synthesis + FFmpeg degradations for
@@ -184,10 +186,11 @@ private/loopback/reserved IPs by default (set
 `CLIPSMITH_ALLOW_PRIVATE_URLS=1` only for trusted LAN sources; note
 `yt-dlp` re-resolves hostnames and follows redirects internally, so this
 is a mitigation, not a complete SSRF boundary), and validates all
-job/clip/feedback inputs server-side. There is no user/multi-tenant
-auth — don't expose this beyond your own machine without putting it
-behind your own authenticated proxy (set `HOST` accordingly and keep
-`CLIPSMITH_TOKEN` on).
+job/clip/feedback inputs server-side. Single-user zero-login mode is the default
+(`CLIPSMITH_MULTI_USER=0`); set `CLIPSMITH_MULTI_USER=1` for workspace RBAC,
+sessions, audit logs, and OIDC/SAML SSO, and don't expose this beyond your own
+machine without putting it behind an authenticated proxy or setting
+`CLIPSMITH_TOKEN` / `CLIPSMITH_TOKENS`.
 
 ## Backup & restore
 

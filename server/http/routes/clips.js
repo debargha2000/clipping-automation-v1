@@ -1,14 +1,16 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import { withTransaction } from '../../db/connection.js';
 import { getClipById, getJobBundle, listClips, updateClipRenderState } from '../../db/repositories.js';
 import { recordClipFeedbackAndLearn } from '../../hermes/memory.js';
 import { buildExcerptForWindow, fmtTime } from '../../hermes/transcript.js';
 import { getDataDirs } from '../../paths.js';
 import { removeFileDeferred } from '../../infra/process.js';
+import { invalidateFramingCacheEntry } from '../../pipeline/framing.js';
 import { prepareClipSubtitles } from '../../pipeline/media.js';
 import { archiveRemovedClipFiles } from '../../pipeline/reconcile.js';
 import { verifyStoredChecksum } from '../../pipeline/rendered-output-check.js';
-import { buildSrtPathFromAss } from '../../subtitles.js';
+import { buildSrtPathFromAss, VALID_SUBTITLE_STYLES } from '../../subtitles.js';
 import { VALID_CLIP_STATUSES } from '../constants.js';
 import { BadRequestError, ConflictError, NotFoundError } from '../errors.js';
 import { pipeFileWithErrors, readJsonBody, safeSlug, sendJson, serveVideoFile } from '../io.js';
@@ -18,7 +20,13 @@ import { handleClipPreviewAndTriageRoutes } from './clip-preview.js';
 export async function handleClipRoutes({ req, res, reqUrl, pathname, db, coordinator }) {
   if (pathname === '/api/clips' && req.method === 'GET') {
     const jobId = reqUrl.searchParams.get('job_id');
-    sendJson(res, 200, listClips(db, jobId));
+    const speaker = reqUrl.searchParams.get('speaker');
+    let clips = listClips(db, jobId);
+    if (speaker && jobId) {
+      const segs = db.prepare('SELECT start_sec, end_sec, speaker FROM transcript_segments WHERE job_id = ? AND speaker = ?').all(jobId, speaker);
+      clips = clips.filter(c => segs.some(s => Number(s.end_sec) > Number(c.start_sec) && Number(s.start_sec) < Number(c.end_sec)));
+    }
+    sendJson(res, 200, clips);
     return true;
   }
 
@@ -44,9 +52,13 @@ export async function handleClipRoutes({ req, res, reqUrl, pathname, db, coordin
       throw new BadRequestError('framing_x must be a number from 0 to 1, or null for automatic framing.');
     }
 
+    if (body.subtitle_style !== undefined && body.subtitle_style !== null && !VALID_SUBTITLE_STYLES.includes(body.subtitle_style)) {
+      throw new BadRequestError(`subtitle_style must be one of ${VALID_SUBTITLE_STYLES.join(', ')}.`);
+    }
     const boundsProvided = body.start_sec !== undefined || body.end_sec !== undefined;
     const framingProvided = Object.hasOwn(body, 'framing_x');
-    const renderAffectingInputProvided = boundsProvided || body.hook !== undefined || framingProvided;
+    const styleProvided = body.subtitle_style !== undefined;
+    const renderAffectingInputProvided = boundsProvided || body.hook !== undefined || framingProvided || styleProvided;
     let nextStart = existing.start_sec;
     let nextEnd = existing.end_sec;
     let nextDuration = existing.duration_sec;
@@ -66,11 +78,12 @@ export async function handleClipRoutes({ req, res, reqUrl, pathname, db, coordin
 
     if (boundsProvided) {
       const maxDur = Number(parentBundle?.job?.duration_sec || 0);
+      const maxSpanSec = parentBundle?.job?.discovery_mode === 'episodic' ? 600 : 60;
       nextStart = body.start_sec !== undefined ? Number(body.start_sec) : existing.start_sec;
       nextEnd = body.end_sec !== undefined ? Number(body.end_sec) : existing.end_sec;
       if (!Number.isFinite(nextStart) || !Number.isFinite(nextEnd) || nextStart < 0 ||
-          (maxDur > 0 && nextEnd > maxDur + 0.25) || (nextEnd - nextStart) < 2 || (nextEnd - nextStart) > 60) {
-        throw new BadRequestError('Trimmed bounds must span 2s..60s inside source duration.');
+          (maxDur > 0 && nextEnd > maxDur + 0.25) || (nextEnd - nextStart) < 2 || (nextEnd - nextStart) > maxSpanSec) {
+        throw new BadRequestError(`Trimmed bounds must span 2s..${maxSpanSec}s inside source duration.`);
       }
       nextStart = Number(nextStart.toFixed(2));
       nextEnd = Number(Math.min(maxDur > 0 ? maxDur : nextEnd, nextEnd).toFixed(2));
@@ -89,9 +102,11 @@ export async function handleClipRoutes({ req, res, reqUrl, pathname, db, coordin
     const nextReason = body.rejection_reason !== undefined ? body.rejection_reason : existing.rejection_reason;
     const nextThumb = body.thumbnail_concept !== undefined ? body.thumbnail_concept : existing.thumbnail_concept;
     const nextFramingX = framingProvided ? body.framing_x : existing.framing_x ?? null;
+    const nextSubStyle = styleProvided ? body.subtitle_style : (existing.subtitle_style ?? null);
     const hookChanged = body.hook !== undefined && nextHook !== existing.hook;
     const framingChanged = framingProvided && nextFramingX !== (existing.framing_x ?? null);
-    const renderInputChanged = boundsChanged || hookChanged || framingChanged;
+    const styleChanged = styleProvided && nextSubStyle !== (existing.subtitle_style ?? null);
+    const renderInputChanged = boundsChanged || hookChanged || framingChanged || styleChanged;
     const invalidateRender = renderInputChanged && existing.render_status === 'rendered' ? 1 : 0;
 
     let learningUpdates = 0;
@@ -99,7 +114,7 @@ export async function handleClipRoutes({ req, res, reqUrl, pathname, db, coordin
       db.prepare(`
         UPDATE clips
         SET hook = ?, caption = ?, status = ?, rejection_reason = ?, thumbnail_concept = ?,
-            start_sec = ?, end_sec = ?, duration_sec = ?, start_label = ?, end_label = ?, excerpt = ?, framing_x = ?,
+            start_sec = ?, end_sec = ?, duration_sec = ?, start_label = ?, end_label = ?, excerpt = ?, framing_x = ?, subtitle_style = ?,
             render_status = CASE WHEN ? THEN 'not_rendered' ELSE render_status END,
             render_path = CASE WHEN ? THEN NULL ELSE render_path END,
             render_url = CASE WHEN ? THEN NULL ELSE render_url END,
@@ -108,7 +123,7 @@ export async function handleClipRoutes({ req, res, reqUrl, pathname, db, coordin
         WHERE id = ?
       `).run(
         nextHook, nextCaption, nextStatus, nextReason, nextThumb,
-        nextStart, nextEnd, nextDuration, nextStartLabel, nextEndLabel, nextExcerpt, nextFramingX,
+        nextStart, nextEnd, nextDuration, nextStartLabel, nextEndLabel, nextExcerpt, nextFramingX, nextSubStyle,
         invalidateRender, invalidateRender, invalidateRender, invalidateRender, invalidateRender, existing.id
       );
 
@@ -127,6 +142,9 @@ export async function handleClipRoutes({ req, res, reqUrl, pathname, db, coordin
     });
 
     if (renderInputChanged) {
+      if (boundsChanged || framingChanged) {
+        invalidateFramingCacheEntry(path.join(getDataDirs().jobsDir, existing.job_id), existing.id);
+      }
       if (!parentBundle) parentBundle = getJobBundle(db, existing.job_id, { includeRuns: false });
       if (invalidateRender && existing.render_path) {
         try {

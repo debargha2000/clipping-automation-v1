@@ -84,8 +84,9 @@ export function TranscriptAccordion({
         <div className="mt-4 max-h-[280px] overflow-auto divide-y divide-[var(--color-line)] border-t border-[var(--color-line)] pt-2">
           {transcript.map(seg => (
             <div key={seg.id} className="py-2 flex flex-col sm:flex-row sm:items-start gap-1.5 sm:gap-4 text-sm">
-              <span className="mono text-xs text-[var(--color-accent-2)] shrink-0 sm:w-28 pt-0.5">
-                {seg.start_sec.toFixed(1)}s – {seg.end_sec.toFixed(1)}s
+              <span className="mono text-xs text-[var(--color-accent-2)] shrink-0 sm:w-32 pt-0.5 flex flex-col gap-0.5">
+                <span>{seg.start_sec.toFixed(1)}s – {seg.end_sec.toFixed(1)}s</span>
+                {seg.speaker && <span className="text-[10px] text-[var(--color-accent)] uppercase tracking-wider">{seg.speaker}</span>}
               </span>
               {editingId === seg.id ? (
                 <span className="flex-1 flex flex-wrap items-center gap-2 min-w-0">

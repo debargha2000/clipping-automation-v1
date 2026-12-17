@@ -2,7 +2,7 @@ import type { Clip, Job, TranscriptSegment } from '../types/domain';
 
 export type ToneKind = 'accent' | 'warn' | 'info' | 'cyan' | 'danger' | 'neutral';
 
-export const TONE_STYLES: Record<ToneKind, { surface: string; border: string; text: string }> = {
+const TONE_STYLES: Record<ToneKind, { surface: string; border: string; text: string }> = {
   accent: { surface: 'bg-[#111a0f]', border: 'border-[#1e3515]', text: 'text-[var(--color-accent)]' },
   warn: { surface: 'bg-[#1d1706]', border: 'border-[#3a2d0b]', text: 'text-[var(--color-warn)]' },
   info: { surface: 'bg-[#0f1b29]', border: 'border-[#1e3a5f]', text: 'text-[#60a5fa]' },
@@ -83,7 +83,7 @@ export function formatDateTime(iso: string): string {
   return new Date(iso).toLocaleString();
 }
 
-export const LOW_CONFIDENCE_THRESHOLD = 0.6;
+const LOW_CONFIDENCE_THRESHOLD = 0.6;
 
 export function isLowConfidenceWord(word: TranscriptSegment['words'][number] | undefined): boolean {
   const probability = Number(word?.probability);

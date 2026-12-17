@@ -3,7 +3,7 @@ import path from 'node:path';
 import { getConfig } from '../../config.js';
 import { findReusableSourceJob, getJobBundle, updateJob } from '../../db/repositories.js';
 import { canonicalizeStreamUrl, computeFileSha256, linkOrCopyFile } from '../../infra/fs-cache.js';
-import { readJsonSafe, removeFileSafeSync } from '../../infra/process.js';
+import { readJsonSafe, removeFileSafeSync, renameWithRetrySync, runProcess } from '../../infra/process.js';
 import { assertPublicSourceUrl } from '../../infra/url-guard.js';
 import { resolveBinaries } from '../../paths.js';
 import { probeMedia } from '../media.js';
@@ -134,16 +134,27 @@ export async function executeIngestStage({ db, jobId, jobsDir, jobDir, fromStage
   report(90, 'Verifying stream continuity & audio/video alignment…');
   const meta = await probeMedia(sourcePath, { onChild: registerChild });
   if (!meta.hasAudio) throw new Error('Downloaded video has no audio stream.');
+  const { ffmpeg: ffmpegBin } = resolveBinaries();
+  const wavDest = path.join(jobDir, 'audio.wav');
+  const wavTmp = wavDest + '.tmp.wav';
+  const preExtractWav = getConfig().media.parallelIngestWhisper && ffmpegBin && !fs.existsSync(wavDest)
+    ? runProcess(ffmpegBin, ['-y', '-threads', '0', '-i', sourcePath, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', wavTmp], { onChild: registerChild })
+        .then(r => { if (r.code === 0 && fs.existsSync(wavTmp)) renameWithRetrySync(wavTmp, wavDest); else removeFileSafeSync(wavTmp); })
+        .catch(() => removeFileSafeSync(wavTmp))
+    : Promise.resolve();
   const verifyStartAt = Date.now();
-  await verifyMediaContinuity(sourcePath, meta.durationSec, {
-    baseStartTime: meta.startTime || 0,
-    onChild: registerChild,
-    onProgress: (done, total, checkpointSec) => {
-      const elapsedSec = Math.max(0.2, (Date.now() - verifyStartAt) / 1000);
-      const eta = done < total ? formatEta(((total - done) / done) * elapsedSec) : '0s';
-      report(90 + Math.round((done / total) * 8), `Verifying sync ${done}/${total} (@ ${formatEta(checkpointSec)}) · ETA ${eta}`);
-    },
-  });
+  await Promise.all([
+    verifyMediaContinuity(sourcePath, meta.durationSec, {
+      baseStartTime: meta.startTime || 0,
+      onChild: registerChild,
+      onProgress: (done, total, checkpointSec) => {
+        const elapsedSec = Math.max(0.2, (Date.now() - verifyStartAt) / 1000);
+        const eta = done < total ? formatEta(((total - done) / done) * elapsedSec) : '0s';
+        report(90 + Math.round((done / total) * 8), `Verifying sync ${done}/${total} (@ ${formatEta(checkpointSec)}) · ETA ${eta}`);
+      },
+    }),
+    preExtractWav,
+  ]);
 
   updateJob(db, jobId, {
     source_path: sourcePath,

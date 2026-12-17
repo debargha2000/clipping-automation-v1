@@ -1,4 +1,6 @@
 import path from 'node:path';
+import fs from 'node:fs';
+import { getConfig } from '../../config.js';
 import {
   listFeedbackEntries,
   listHermesMemory,
@@ -6,8 +8,11 @@ import {
   replaceClips,
   updateStage,
 } from '../../db/repositories.js';
+import { formatCreatorContextNote, updateCreatorProfileFromJob } from '../../hermes/creator-profile.js';
 import { selectClipsWithHermes } from '../../hermes/cli.js';
 import { removeFileSafeSync } from '../../infra/process.js';
+import { logger } from '../../infra/logger.js';
+import { deduplicateClips } from '../perceptual-hash.js';
 import { formatEta } from '../progress.js';
 import { resolveMultimodalSignalsForJob } from './signal-cache.js';
 
@@ -35,6 +40,8 @@ export async function executeScoreStage({ db, jobId, jobDir, job, segments, audi
   };
 
   emitScoreNote();
+  const creatorProfile = updateCreatorProfileFromJob(db, { job, segments });
+  const creatorNote = formatCreatorContextNote(creatorProfile);
   const scoreTimer = setInterval(emitScoreNote, 2000);
   let scoringResult;
   try {
@@ -43,9 +50,13 @@ export async function executeScoreStage({ db, jobId, jobDir, job, segments, audi
       segments,
       durationSec: job.duration_sec,
       memory: listHermesMemory(db),
-      recentFeedback: listFeedbackEntries(db, 20),
+      recentFeedback: [
+        ...listFeedbackEntries(db, 20),
+        ...(creatorNote ? [{ notes: creatorNote, decision: 'profile' }] : []),
+      ],
       audioPeaks,
       multimodalProfile: profile,
+      chapters: resolved.chapters || [],
       checkpointPath: resume ? path.join(jobDir, 'score_checkpoints.json') : null,
       shouldAbort: checkAbort,
       onChild: registerChild,
@@ -57,6 +68,18 @@ export async function executeScoreStage({ db, jobId, jobDir, job, segments, audi
 
   if (checkAbort()) throw new Error('Aborted');
   removeFileSafeSync(path.join(jobDir, 'score_checkpoints.json'));
+  let finalClips = scoringResult.clips;
+  if (getConfig().media.phashDedupe && finalClips.length > 1 && job.source_path && fs.existsSync(job.source_path)) {
+    try {
+      const deduped = await deduplicateClips(finalClips, job.source_path, 10);
+      if (deduped.length < finalClips.length) {
+        logger.info('score', `pHash dedupe removed ${finalClips.length - deduped.length} visually duplicate clip(s)`, { jobId });
+        finalClips = deduped;
+      }
+    } catch (err) {
+      logger.warn('score', 'pHash deduplication skipped', { err });
+    }
+  }
   recordHermesRun(db, {
     jobId,
     mode: scoringResult.mode,
@@ -66,9 +89,9 @@ export async function executeScoreStage({ db, jobId, jobDir, job, segments, audi
     durationMs: scoringResult.durationMs,
     error: scoringResult.error,
   });
-  replaceClips(db, jobId, scoringResult.clips);
+  replaceClips(db, jobId, finalClips);
 
   return scoringResult.mode === 'hermes_cli'
-    ? `Hermes CLI (${scoringResult.model}) selected ${scoringResult.clips.length} peak clip(s) from ${profile.hotspots.length} hotspots in ${(scoringResult.durationMs / 1000).toFixed(1)}s.${scoringResult.error ? ` (${scoringResult.error})` : ''}`
-    : `Heuristic multimodal scorer picked ${scoringResult.clips.length} peak clip(s) (${scoringResult.error || 'Hermes CLI unavailable'}).`;
+    ? `Hermes CLI (${scoringResult.model}) selected ${finalClips.length} peak clip(s) from ${profile.hotspots.length} hotspots in ${(scoringResult.durationMs / 1000).toFixed(1)}s.${scoringResult.error ? ` (${scoringResult.error})` : ''}`
+    : `Heuristic multimodal scorer picked ${finalClips.length} peak clip(s) (${scoringResult.error || 'Hermes CLI unavailable'}).`;
 }

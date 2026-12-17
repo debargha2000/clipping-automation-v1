@@ -37,7 +37,9 @@ export function AccountTemplateModal({
         ? ['UNPUBLISHED', 'PUBLISHED']
         : account.platform === 'tiktok'
           ? ['SELF_ONLY', 'MUTUAL_FOLLOW_FRIENDS', 'PUBLIC_TO_EVERYONE']
-          : ['private', 'public'];
+          : account.platform === 'linkedin'
+            ? ['CONNECTIONS', 'PUBLIC']
+            : ['private', 'public'];
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();

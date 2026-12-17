@@ -57,13 +57,16 @@ export const PRESET_OPTIONS: OptionChoice[] = [
   { key: 'irl', label: 'IRL / Just Chatting', desc: 'Storytime, reactions, quotable lines' },
   { key: 'podcast', label: 'Podcast / interview', desc: 'Hot takes, soundbites, tips' },
   { key: 'reaction', label: 'Reaction stream', desc: 'Watch-party, visible reactions' },
+  { key: 'sports', label: 'Sports highlight', desc: 'Goals, saves, big plays, crowd roar' },
 ];
 
 export const REFRAME_OPTIONS: OptionChoice<ReframeMode>[] = [
   { key: 'dynamic_crop', label: 'Dynamic speaker 9:16', desc: 'Tracks active speaker & shot cuts automatically', badge: 'recommended' },
+  { key: 'speaker_aware', label: 'Face & speaker track 9:16', desc: 'Diarized face-tracked crop & dual speaker split' },
   { key: 'blur_fit', label: 'Blur-fit 9:16', desc: 'Keeps full horizontal scene over blurred backdrop' },
   { key: 'center_crop', label: 'Center crop 9:16', desc: 'Static centered 1080×1920 full-bleed crop' },
-  { key: 'split_screen', label: 'Split cam 9:16', desc: 'Top webcam corner + bottom main gameplay stacked' },
+  { key: 'split_screen', label: 'Split cam 9:16', desc: 'Webcam+gameplay OR 2/3/4-speaker grid layout' },
+  { key: 'passthrough', label: 'Vertical live passthrough', desc: 'Preserves native 9:16 frame without cropping' },
 ];
 
 export const SOURCE_QUALITY_OPTIONS: OptionChoice<SourceQuality>[] = [
@@ -75,8 +78,13 @@ export const SOURCE_QUALITY_OPTIONS: OptionChoice<SourceQuality>[] = [
 
 export const SUBTITLE_OPTIONS: OptionChoice<SubtitleStyle>[] = [
   { key: 'karaoke', label: 'Karaoke highlight', desc: 'Word-by-word mint highlight synced to speech' },
+  { key: 'pop', label: 'Pop bounce', desc: 'Energetic kinetic scale pop per caption phrase' },
+  { key: 'glow', label: 'Neon glow', desc: 'Soft neon halo aura around bold captions' },
+  { key: 'box', label: 'Pill box', desc: 'High-contrast rounded dark badge behind captions' },
+  { key: 'highlight', label: 'Word snap highlight', desc: 'Instant per-word color transition on speech beat' },
   { key: 'bold', label: 'Bold static', desc: 'High-contrast white phrase captions' },
   { key: 'clean', label: 'Clean minimal', desc: 'Compact captions only, no burned top hook' },
+  { key: 'animated', label: 'HyperFrames animated', desc: 'Alpha-composited lower-third & badge overlays' },
 ];
 
 const REASONING_CATALOG: Record<HermesReasoningLevel, OptionChoice<HermesReasoningLevel>> = {
@@ -151,6 +159,11 @@ export const DISCOVERY_OPTIONS: OptionChoice<DiscoveryMode>[] = [
     key: 'fixed',
     label: 'Fixed batch count',
     desc: 'Picks a specific number per batch; generate more batches anytime later',
+  },
+  {
+    key: 'episodic',
+    label: 'Episodic chapters (1–10 min)',
+    desc: 'Slices podcasts & streams chronologically by chapters into coherent longer episodes',
   },
 ];
 

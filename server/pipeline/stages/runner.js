@@ -2,7 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { STAGE_KEYS } from '../../db/constants.js';
 import { getJobBundle, updateJob, updateStage } from '../../db/repositories.js';
+import { emitDomainEvent } from '../../infra/events.js';
 import { killProcessTree, removeFileSafeSync } from '../../infra/process.js';
+import { runPluginHook } from '../../plugins/manager.js';
 import { ensureDataDirs } from '../../paths.js';
 import { prepareClipSubtitles } from '../media.js';
 import { setPipelineExecutor } from '../queue.js';
@@ -64,10 +66,12 @@ export async function runJobPipeline(db, jobId, { fromStage = null, resume = fal
       started_at: keepProgress && existingStage.started_at ? existingStage.started_at : new Date().toISOString(),
       finished_at: null,
     });
+    emitDomainEvent('job:stage:started', { job_id: jobId, stage: key, resume: keepProgress });
     try {
       const note = await fn();
       checkAbort();
       updateStage(db, jobId, key, { status: 'done', progress: 100, note: note || existingStage?.note || '', finished_at: new Date().toISOString() });
+      emitDomainEvent('job:stage:completed', { job_id: jobId, stage: key, note: note || '' });
     } catch (err) {
       const paused = Boolean(act.pauseRequested) && !act.cancelled;
       const cancelled = Boolean(act.cancelled);
@@ -79,20 +83,25 @@ export async function runJobPipeline(db, jobId, { fromStage = null, resume = fal
           note: rawNote ? `${rawNote} (paused)` : 'Paused by user — click Play to resume.',
         });
         updateJob(db, jobId, { status: 'paused', current_stage: key, error_message: null });
+        emitDomainEvent('job:stage:paused', { job_id: jobId, stage: key });
         throw err;
       }
       const msg = cancelled ? 'Cancelled by user' : (err?.message || String(err));
       updateStage(db, jobId, key, { status: 'failed', error: msg, note: msg, finished_at: new Date().toISOString() });
       updateJob(db, jobId, { status: cancelled ? 'cancelled' : 'failed', current_stage: key, error_message: cancelled ? 'Cancelled by user.' : `${key} failed: ${msg}` });
+      emitDomainEvent('job:stage:failed', { job_id: jobId, stage: key, cancelled, error: msg });
       throw err;
     }
   };
 
   try {
-    await runStage('ingest', () => executeIngestStage({
-      db, jobId, jobsDir, jobDir, fromStage, resume, act, registerChild,
-      onProgress: info => updateStage(db, jobId, 'ingest', info),
-    }));
+    await runStage('ingest', async () => {
+      await runPluginHook('pre_ingest', { db, jobId, jobDir });
+      return executeIngestStage({
+        db, jobId, jobsDir, jobDir, fromStage, resume, act, registerChild,
+        onProgress: info => updateStage(db, jobId, 'ingest', info),
+      });
+    });
 
     const currentJob = getJobBundle(db, jobId, { includeClips: false, includeTranscript: false, includeRuns: false }).job;
     const sourcePath = currentJob.source_path;
@@ -105,16 +114,22 @@ export async function runJobPipeline(db, jobId, { fromStage = null, resume = fal
         transcriptJsonPath: path.join(jobDir, 'transcript.json'),
         fromStage, resume, act, registerChild,
       });
+      await runPluginHook('post_transcribe', { db, jobId, jobDir, wavPath: path.join(jobDir, 'audio.wav'), transcriptJsonPath: path.join(jobDir, 'transcript.json') });
       audioPeaks = out.audioPeaks;
       return out.note;
     });
 
     const afterTranscribe = getJobBundle(db, jobId, { includeRuns: false });
-    await runStage('score', () => executeScoreStage({
-      db, jobId, jobDir, job: afterTranscribe.job, segments: afterTranscribe.transcript, audioPeaks, resume,
-      checkAbort: () => Boolean(act.pauseRequested || act.cancelled),
-      registerChild,
-    }));
+    await runStage('score', async () => {
+      const hooked = await runPluginHook('pre_score', {
+        db, jobId, jobDir, job: afterTranscribe.job, segments: afterTranscribe.transcript, audioPeaks,
+      });
+      return executeScoreStage({
+        db, jobId, jobDir, job: hooked.job || afterTranscribe.job, segments: hooked.segments || afterTranscribe.transcript, audioPeaks: hooked.audioPeaks || audioPeaks, resume,
+        checkAbort: () => Boolean(act.pauseRequested || act.cancelled),
+        registerChild,
+      });
+    });
 
     await runStage('cut', async () => {
       const { clips, job: latestJob } = getJobBundle(db, jobId, { includeTranscript: false, includeRuns: false });
@@ -158,6 +173,7 @@ export async function runJobPipeline(db, jobId, { fromStage = null, resume = fal
         }
       }
       updateJob(db, jobId, { status: 'done', current_stage: 'package', clips_generated: clips.length, progress_pct: 100, error_message: null });
+      emitDomainEvent('job:completed', { job_id: jobId, clips_generated: clips.length, ready, on_demand: onDemand });
       if (clips.length === 0) return `No strong peaks met score >= ${latestJob.min_score ?? 55}. Lower min score or generate a fixed batch.`;
       return `Packaged ${clips.length} peak reels (${ready} rendered MP4s${onDemand ? `, ${onDemand} ready on-demand` : ''})${autoPrunedNote}.`;
     });

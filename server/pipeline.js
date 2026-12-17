@@ -19,6 +19,7 @@ export {
 } from './pipeline/resources.js';
 export {
   analyzeDynamicCrop,
+  analyzeSpeakerAwareCrop,
   buildDynamicCropFilter,
   resolveVideoDecodeArgs,
   resolveVideoEncoderArgs,
@@ -55,7 +56,6 @@ export {
 } from './pipeline/signals.js';
 export {
   generateMoreClipsBatch,
-  renderClipById,
   runJobPipeline,
 } from './pipeline/stages.js';
 export {
@@ -65,3 +65,11 @@ export {
   parseClipArtifactFilename,
   reconcileJobStorage,
 } from './pipeline/reconcile.js';
+export {
+  hammingDistance,
+  deduplicateClips,
+} from './pipeline/perceptual-hash.js';
+export { buildMultiSpeakerSplitFilter } from './pipeline/framing-split.js';
+export { detectSportsMoments, sportsEventsToTimeline } from './pipeline/sports.js';
+export { DUB_LANGUAGES, translateSegments } from './pipeline/translate.js';
+export { dubClipMultilingual, muxDualAudioMp4 } from './pipeline/tts.js';

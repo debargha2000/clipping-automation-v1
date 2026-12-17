@@ -12,6 +12,10 @@ const PLATFORM_LIMITS = {
   instagram: { title: 100, caption: 2200, maxTags: 8, stripMarkdown: true },
   facebook: { title: 100, caption: 2200, maxTags: 6, stripMarkdown: true },
   tiktok: { title: 150, caption: 2200, maxTags: 6, stripMarkdown: true },
+  linkedin: { title: 100, caption: 3000, maxTags: 5, stripMarkdown: true },
+  threads: { title: 100, caption: 500, maxTags: 3, stripMarkdown: true },
+  bluesky: { title: 100, caption: 300, maxTags: 4, stripMarkdown: true },
+  x: { title: 100, caption: 280, maxTags: 3, stripMarkdown: true },
 };
 
 function sliceUtf16Safe(str, maxLen) {
@@ -48,24 +52,26 @@ export function computeClipRevisionHash(clip) {
     Number(clip?.start_sec ?? 0).toFixed(2),
     Number(clip?.end_sec ?? 0).toFixed(2),
     clip?.framing_x == null ? 'auto' : Number(clip.framing_x).toFixed(3),
+    String(clip?.subtitle_style || ''),
     String(clip?.render_checksum || ''),
   ].join('|');
   return crypto.createHash('sha256').update(payload).digest('hex');
 }
 
-export function isPrivacyPublic(platform, privacy) {
+function isPrivacyPublic(platform, privacy) {
   const p = String(privacy || '').trim();
-  if (platform === 'youtube') return p === 'public';
   if (platform === 'facebook') return p === 'PUBLISHED';
   if (platform === 'tiktok') return p === 'PUBLIC_TO_EVERYONE';
+  if (platform === 'linkedin') return p === 'PUBLIC';
   return p === 'public';
 }
 
 export function resolveSafePrivacy({ platform, requestedPrivacy = null, capabilities = null, privacyLock = true, allowPublic = false }) {
-  const fallback = platform === 'youtube' ? 'unlisted' : platform === 'tiktok' ? 'SELF_ONLY' : platform === 'facebook' ? 'UNPUBLISHED' : 'private';
-  if (platform === 'instagram') {
+  const fallback = platform === 'youtube' ? 'unlisted' : platform === 'tiktok' ? 'SELF_ONLY' : platform === 'facebook' ? 'UNPUBLISHED' : platform === 'linkedin' ? 'CONNECTIONS' : 'private';
+  if (['instagram', 'threads', 'bluesky', 'x'].includes(platform)) {
     if (privacyLock || !allowPublic) {
-      throw new Error('Instagram Reels are public-only and require explicit public consent with the privacy lock disabled.');
+      const label = platform === 'instagram' ? 'Instagram Reels' : `${platform} posts`;
+      throw new Error(`${label} are public-only and require explicit public consent with the privacy lock disabled.`);
     }
     return 'public';
   }

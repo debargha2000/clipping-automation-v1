@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { getConfig } from '../../config.js';
-import { ProviderHttpError, pickMetricCount, socialFetchJson } from '../http-client.js';
+import { ProviderHttpError, parseProviderErrorBody, pickMetricCount, socialFetchJson } from '../http-client.js';
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -10,12 +10,30 @@ export const facebookConnector = {
   async verifyRemote({ target, accessToken }) {
     const videoId = target.remote_id || target.options?.video_id;
     if (!videoId) return { exists: false };
-    if (target.options?.finish_attempted && !target.options?.finish_completed) return { exists: false, uncertain: true };
     const cfg = getConfig().social.meta;
-    const data = await socialFetchJson(
-      `${cfg.graphBase}/${encodeURIComponent(videoId)}?fields=id,permalink_url,status&access_token=${encodeURIComponent(accessToken)}`
-    );
-    if (!data?.id) return { exists: false };
+    let data = null;
+    try {
+      data = await socialFetchJson(
+        `${cfg.graphBase}/${encodeURIComponent(videoId)}?fields=id,permalink_url,status&access_token=${encodeURIComponent(accessToken)}`
+      );
+    } catch (err) {
+      if (target.options?.finish_attempted && !target.options?.finish_completed) {
+        return { exists: false, uncertain: true, error: err?.message };
+      }
+      throw err;
+    }
+    if (!data?.id) {
+      return target.options?.finish_attempted && !target.options?.finish_completed
+        ? { exists: false, uncertain: true }
+        : { exists: false };
+    }
+    const videoStatus = String(data.status?.video_status || data.status?.publishing_phase?.status || '').toLowerCase();
+    if (videoStatus === 'error' || videoStatus === 'failed') {
+      return { exists: false, failed: true, error: `Facebook Reel ${videoId} status: ${videoStatus}` };
+    }
+    if (videoStatus && !['ready', 'published', 'complete'].includes(videoStatus) && !data.permalink_url) {
+      return { exists: false, processing: true };
+    }
     return {
       exists: true,
       remoteId: data.id,
@@ -83,7 +101,9 @@ export const facebookConnector = {
       const upRes = await fetch(uploadUrl, fetchOpts);
       const upJson = await upRes.json().catch(() => ({}));
       if (!upRes.ok || upJson?.success === false) {
-        throw new ProviderHttpError(upJson?.error?.message || `Facebook Reels transfer failed (${upRes.status})`, { status: upRes.status });
+        const msg = upJson?.error?.message || `Facebook Reels transfer failed (${upRes.status})`;
+        const code = upJson?.error?.code != null ? String(upJson.error.code) : parseProviderErrorBody(JSON.stringify(upJson)).code;
+        throw new ProviderHttpError(msg, { status: upRes.status, providerCode: code });
       }
       opts.transferred = true;
       persistOptions?.(opts);
@@ -105,16 +125,27 @@ export const facebookConnector = {
     opts.finish_attempted = true;
     opts.requested_video_state = state;
     persistOptions?.(opts);
-    await socialFetchJson(`${cfg.graphBase}/${encodeURIComponent(account.external_id)}/video_reels`, {
-      method: 'POST',
-      body: new URLSearchParams({
-        upload_phase: 'finish',
-        video_id: videoId,
-        video_state: state,
-        description: (target.rendered_caption || '').slice(0, 2200),
-        access_token: accessToken,
-      }),
-    });
+    try {
+      const finRes = await socialFetchJson(`${cfg.graphBase}/${encodeURIComponent(account.external_id)}/video_reels`, {
+        method: 'POST',
+        body: new URLSearchParams({
+          upload_phase: 'finish',
+          video_id: videoId,
+          video_state: state,
+          description: (target.rendered_caption || '').slice(0, 2200),
+          access_token: accessToken,
+        }),
+      });
+      if (finRes?.success === false) {
+        throw new ProviderHttpError('Facebook finish request returned success=false.', { status: 400, outcome: 'permanent_error' });
+      }
+    } catch (err) {
+      if (err?.outcome === 'permanent_error' || (err?.httpStatus >= 400 && err?.httpStatus < 500 && err?.outcome !== 'rate_limited')) {
+        opts.finish_attempted = false;
+        persistOptions?.(opts);
+      }
+      throw err;
+    }
     opts.finish_completed = true;
     persistOptions?.(opts);
     recordAttempt?.({ phase: 'publish', started_at: finAt, finished_at: new Date().toISOString(), http_status: 200, outcome: 'ok', container_id: videoId });

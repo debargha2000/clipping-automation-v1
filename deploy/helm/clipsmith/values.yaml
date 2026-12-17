@@ -1,0 +1,42 @@
+replicaCount: 1
+image:
+  repository: ghcr.io/debargha2000/clipsmith
+  tag: "3.1.0"
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  port: 3001
+
+gpu:
+  enabled: false
+  count: 1
+  whisperMaxVramMb: 3500
+
+persistence:
+  enabled: true
+  size: 100Gi
+  storageClass: ""
+
+env:
+  CLIPSMITH_MULTI_USER: "1"
+  CLIPSMITH_RESOURCE_MODE: auto
+  WHISPER_MODEL: base
+
+resources:
+  requests:
+    cpu: 1000m
+    memory: 2Gi
+  limits:
+    cpu: 4000m
+    memory: 8Gi
+
+ingress:
+  enabled: false
+  className: nginx
+  host: clipsmith.local
+
+serviceMonitor:
+  enabled: false
+  interval: 30s
+

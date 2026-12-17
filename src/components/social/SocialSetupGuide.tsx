@@ -33,6 +33,30 @@ const GUIDE_ITEMS: Array<{
     envVars: ['TIKTOK_CLIENT_KEY', 'TIKTOK_CLIENT_SECRET'],
     note: 'Requires Login Kit + Content Posting API (user.info.basic, video.publish). Default FILE_UPLOAD skips S3.',
   },
+  {
+    key: 'linkedin',
+    title: 'LinkedIn Video (Developer Portal)',
+    envVars: ['LINKEDIN_CLIENT_ID', 'LINKEDIN_CLIENT_SECRET'],
+    note: 'Requires Share on LinkedIn + OpenID Connect scopes (openid, profile, w_member_social).',
+  },
+  {
+    key: 'threads',
+    title: 'Meta Threads (Threads API + Public S3/R2)',
+    envVars: ['THREADS_APP_ID', 'THREADS_APP_SECRET', 'CLIPSMITH_S3_*'],
+    note: 'Requires threads_basic, threads_content_publish, threads_manage_insights + public HTTPS video_url.',
+  },
+  {
+    key: 'bluesky',
+    title: 'Bluesky ATProto (No OAuth App Required)',
+    envVars: ['BLUESKY_PDS_BASE (optional)'],
+    note: 'Connect directly using your Bluesky handle and an App Password from Settings -> Privacy & Security.',
+  },
+  {
+    key: 'x',
+    title: 'X (Twitter) OAuth 2.0 + Chunked Media',
+    envVars: ['X_CLIENT_ID', 'X_CLIENT_SECRET'],
+    note: 'Enable OAuth 2.0 PKCE with tweet.read, tweet.write, users.read, media.write, offline.access.',
+  },
 ];
 
 export function SocialSetupGuide({

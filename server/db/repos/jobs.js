@@ -14,7 +14,8 @@ function clampInteger(rawValue, { min, max, fallback }) {
 
 const JOB_PATCHABLE_COLUMNS = new Set([
   'source_type', 'stream_url', 'source_path', 'source_key', 'title', 'preset', 'reframe_mode',
-  'discovery_mode', 'render_policy', 'render_top_n', 'min_score',
+  'discovery_mode', 'render_policy', 'render_top_n', 'min_score', 'brand_kit_id', 'voiceover_json', 'workspace_id',
+  'creator_key', 'sport_type', 'rerank_enabled',
   'hermes_reasoning', 'hermes_model', 'source_quality', 'subtitle_style', 'show_hook_banner', 'auto_delete_source',
   'whisper_model', 'whisper_beam_size', 'vocabulary_prompt', 'source_language',
   'target_count', 'status', 'current_stage', 'error_message', 'duration_sec',
@@ -26,8 +27,8 @@ const STAGE_WEIGHTS = { ingest: 15, transcribe: 25, score: 25, cut: 5, edit: 5, 
 
 export function createJobRecord(db, {
   source_type,
-  stream_url,
-  source_path,
+  stream_url = null,
+  source_path = null,
   source_key = null,
   title,
   preset,
@@ -44,11 +45,16 @@ export function createJobRecord(db, {
   auto_delete_source = false,
   vocabulary_prompt = null,
   source_language = null,
+  brand_kit_id = null,
+  workspace_id = null,
+  creator_key = null,
+  sport_type = null,
+  rerank_enabled = false,
   target_count,
 }) {
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
-  const mode = discovery_mode === 'all_best' ? 'all_best' : 'fixed';
+  const mode = ['all_best', 'episodic'].includes(discovery_mode) ? discovery_mode : 'fixed';
   const policy = ['top_n', 'on_demand', 'all'].includes(render_policy) ? render_policy : 'top_n';
   const topN = clampInteger(render_top_n ?? 6, {
     min: COUNT_LIMITS.RENDER_TOP_N_MIN,
@@ -64,7 +70,7 @@ export function createJobRecord(db, {
   const reasoning = VALID_REASONING_SET.has(rawReasoning) ? rawReasoning : 'medium';
   const modelClean = hermes_model ? String(hermes_model).trim().slice(0, 120) : null;
   const qualityClean = ['360', '480', '720', '1080'].includes(source_quality) ? source_quality : '1080';
-  const subStyle = ['karaoke', 'bold', 'clean'].includes(subtitle_style) ? subtitle_style : 'karaoke';
+  const subStyle = ['karaoke', 'bold', 'clean', 'pop', 'glow', 'box', 'highlight', 'animated'].includes(subtitle_style) ? subtitle_style : 'karaoke';
   const hookFlag = show_hook_banner === false ? 0 : 1;
   const autoDeleteFlag = auto_delete_source === true || auto_delete_source === 1 ? 1 : 0;
   const vocabClean = vocabulary_prompt ? String(vocabulary_prompt).trim().slice(0, 500) || null : null;
@@ -82,12 +88,13 @@ export function createJobRecord(db, {
       id, source_type, stream_url, source_path, source_key, title, preset, reframe_mode,
       discovery_mode, render_policy, render_top_n, min_score,
       hermes_reasoning, hermes_model, source_quality, subtitle_style, show_hook_banner, auto_delete_source,
-      vocabulary_prompt, source_language, target_count, status, current_stage, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 'ingest', ?, ?)
+      vocabulary_prompt, source_language, brand_kit_id, workspace_id, creator_key, sport_type, rerank_enabled,
+      target_count, status, current_stage, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', 'ingest', ?, ?)
   `).run(
     id,
     source_type || 'url',
-    stream_url,
+    stream_url ?? '',
     source_path || null,
     source_key || null,
     title || 'Untitled stream',
@@ -105,6 +112,11 @@ export function createJobRecord(db, {
     autoDeleteFlag,
     vocabClean,
     langClean,
+    brand_kit_id || null,
+    workspace_id || null,
+    creator_key ? String(creator_key).slice(0, 120) : null,
+    sport_type ? String(sport_type).slice(0, 40) : null,
+    rerank_enabled ? 1 : 0,
     count,
     now,
     now
@@ -135,8 +147,11 @@ export function getJobBundle(db, id, { includeWords = true, includeTranscript = 
   return { job, stages, clips, transcript, hermesRuns };
 }
 
-export function listJobs(db) {
-  return db.prepare('SELECT * FROM jobs ORDER BY created_at DESC').all().map(serializeJob);
+export function listJobs(db, { workspaceId = null } = {}) {
+  const rows = workspaceId
+    ? db.prepare('SELECT * FROM jobs WHERE workspace_id = ? ORDER BY created_at DESC').all(workspaceId)
+    : db.prepare('SELECT * FROM jobs ORDER BY created_at DESC').all();
+  return rows.map(serializeJob);
 }
 
 export function updateStage(db, jobId, key, patch) {
@@ -190,8 +205,8 @@ export function replaceTranscript(db, jobId, segments) {
   withTransaction(db, () => {
     db.prepare('DELETE FROM transcript_segments WHERE job_id = ?').run(jobId);
     const stmt = db.prepare(`
-      INSERT INTO transcript_segments (id, job_id, idx, start_sec, end_sec, text, words_json)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO transcript_segments (id, job_id, idx, start_sec, end_sec, text, words_json, speaker)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `);
     segments.forEach((s, idx) => {
       stmt.run(
@@ -201,7 +216,8 @@ export function replaceTranscript(db, jobId, segments) {
         Number(s.start ?? s.start_sec ?? 0),
         Number(s.end ?? s.end_sec ?? 0),
         String(s.text || '').trim(),
-        JSON.stringify(s.words || [])
+        JSON.stringify(s.words || []),
+        s.speaker ? String(s.speaker) : null
       );
     });
   });

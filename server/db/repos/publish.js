@@ -9,7 +9,7 @@ function parseJson(raw, fallback) {
   }
 }
 
-export function serializePublishTarget(row) {
+function serializePublishTarget(row) {
   if (!row) return null;
   return {
     ...row,
@@ -20,7 +20,7 @@ export function serializePublishTarget(row) {
   };
 }
 
-export function computeTargetIdempotencyKey(clipId, accountId) {
+function computeTargetIdempotencyKey(clipId, accountId) {
   return crypto.createHash('sha256').update(`${clipId}:${accountId}`).digest('hex');
 }
 
@@ -69,7 +69,7 @@ export function getPublishTarget(db, id) {
   return serializePublishTarget(db.prepare('SELECT * FROM publish_targets WHERE id = ?').get(id));
 }
 
-export function getPublishTargetByClipAccount(db, clipId, accountId) {
+function getPublishTargetByClipAccount(db, clipId, accountId) {
   return serializePublishTarget(db.prepare('SELECT * FROM publish_targets WHERE clip_id = ? AND account_id = ?').get(clipId, accountId));
 }
 

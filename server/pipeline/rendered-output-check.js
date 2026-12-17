@@ -27,7 +27,7 @@ export {
 
 export const RENDERED_OUTPUT_WIDTH = 1080;
 export const RENDERED_OUTPUT_HEIGHT = 1920;
-export const RENDERED_OUTPUT_TOLERANCE_SEC = 0.75;
+const RENDERED_OUTPUT_TOLERANCE_SEC = 0.75;
 
 export function evaluateRenderedOutputMetadata(meta, {
   expectedDurationSec = 0,
@@ -57,7 +57,7 @@ export function evaluateRenderedOutputMetadata(meta, {
   return { ok: failures.length === 0, failures, meta };
 }
 
-export async function verifyRenderedOutputSync(outputPath, durationSec, { checkpoints = [0, 0.5] } = {}) {
+async function verifyRenderedOutputSync(outputPath, durationSec, { checkpoints = [0, 0.5] } = {}) {
   const dur = Math.max(0.1, Number(durationSec) || 0.1);
   const failures = [];
   const safeCheckpoints = checkpoints

@@ -20,14 +20,18 @@ export function ptMidnightUtcIso(now = new Date()) {
   return new Date(Date.UTC(y, m - 1, d, 8, 0, 0)).toISOString();
 }
 
-export function platformSafetyLimits(platform, template = null, cfg = getConfig().social) {
-  let dailyCap = platform === 'youtube'
-    ? cfg.youtube.dailyUploadCap
-    : platform === 'instagram'
-      ? cfg.meta.igDailyCap
-      : platform === 'facebook'
-        ? cfg.meta.fbDailyCap
-        : cfg.tiktok.dailyPostCap;
+function platformSafetyLimits(platform, template = null, cfg = getConfig().social) {
+  const capByPlatform = {
+    youtube: cfg.youtube.dailyUploadCap,
+    instagram: cfg.meta.igDailyCap,
+    facebook: cfg.meta.fbDailyCap,
+    tiktok: cfg.tiktok.dailyPostCap,
+    linkedin: cfg.linkedin.dailyPostCap,
+    threads: cfg.threads.dailyPostCap,
+    bluesky: cfg.bluesky.dailyPostCap,
+    x: cfg.x.dailyPostCap,
+  };
+  let dailyCap = capByPlatform[platform] ?? 25;
   if (template?.daily_cap_override > 0) {
     dailyCap = Math.min(dailyCap, Number(template.daily_cap_override));
   }

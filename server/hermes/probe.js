@@ -11,10 +11,6 @@ export function getCachedHermesProbe() {
   return _cachedHermesProbe;
 }
 
-export function invalidateHermesProbe() {
-  _cachedHermesAt = 0;
-}
-
 async function runHermesProbeNow(hermes) {
   let version = null;
   let model = null;

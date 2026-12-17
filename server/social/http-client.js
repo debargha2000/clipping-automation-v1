@@ -28,7 +28,9 @@ export function classifyProviderFailure(status, providerCode, message = '') {
   if (status === 401 || ['190', '102', 'invalid_grant', 'access_token_invalid', 'token_expired', 'unauthorized'].includes(codeStr) || /invalid oauth|token.*expired|unauthorized/.test(msg)) {
     return 'auth_error';
   }
-  if ((status >= 500 && status < 600) || status === 408 || status === 0 || /etimedout|econnreset|socket hang up|temporarily unavailable|internal error/.test(msg)) {
+  if ((status >= 500 && status < 600) || [408, 409, 423, 425, 0].includes(status)
+    || (status === 404 && /not ready|processing|not found|does not exist/i.test(msg))
+    || /etimedout|econnreset|socket hang up|temporarily unavailable|internal error/i.test(msg)) {
     return 'transient_error';
   }
   if (status >= 400 && status < 500) {
@@ -48,14 +50,16 @@ export class ProviderHttpError extends Error {
 }
 
 export async function socialFetchJson(url, options = {}) {
-  const timeoutMs = options.timeoutMs || 30_000;
+  const remaining = options.deadlineAt ? Math.max(1000, options.deadlineAt - Date.now()) : Infinity;
+  const timeoutMs = Math.min(options.timeoutMs || 30_000, remaining);
   let res;
+  let text = '';
   try {
     res = await fetch(url, { ...options, signal: options.signal || AbortSignal.timeout(timeoutMs) });
+    text = await res.text();
   } catch (err) {
     throw new ProviderHttpError(err?.message || 'Network request failed', { status: 0, outcome: 'transient_error' });
   }
-  const text = await res.text();
   const retryAfterRaw = res.headers.get('retry-after');
   const retryAfterSec = retryAfterRaw && Number.isFinite(Number(retryAfterRaw)) ? Math.max(1, Number(retryAfterRaw)) : null;
 

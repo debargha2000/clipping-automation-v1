@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ExternalLink, Eye, Pause, Play, RefreshCw, RotateCcw, TrendingUp, XCircle } from 'lucide-react';
 import { PublishAttemptModal } from '../components/social/PublishAttemptModal';
+import { PublishMobileList } from '../components/social/PublishMobileList';
 import { LoadingCard, StatusChip } from '../components/ui/Primitives';
 import { ErrorBanner, NoticeBanner } from '../components/ui/StatusBanner';
 import { usePolling } from '../hooks/usePolling';
@@ -168,7 +169,9 @@ export default function PublishQueue() {
           No publish targets match "{statusFilter}". Plan a batch from any job page once accounts are connected.
         </div>
       ) : (
-        <div className="card overflow-x-auto">
+        <>
+          <PublishMobileList targets={targets} busy={busy} statusTone={statusTone} onInspect={setInspecting} onRetry={id => void handleRetry(id)} onCancel={id => void handleCancel(id)} />
+          <div className="hidden md:block card overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-[var(--color-line)] mono text-[10px] uppercase text-[var(--color-ink-mute)]">
               <tr>
@@ -220,7 +223,8 @@ export default function PublishQueue() {
               ))}
             </tbody>
           </table>
-        </div>
+          </div>
+        </>
       )}
 
       {inspecting && (

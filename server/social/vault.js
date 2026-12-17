@@ -27,50 +27,71 @@ function defaultKeyFilePath(cfg) {
   return path.join(os.homedir(), '.config', 'clipsmith', 'social-vault.key');
 }
 
-export function resolveVaultMasterKey() {
+function resolveVaultMasterKey() {
   const cfg = getConfig();
   const fromEnv = decodeKeyMaterial(cfg.social.masterKey);
   if (fromEnv) return fromEnv;
 
   const keyFile = defaultKeyFilePath(cfg);
   if (fs.existsSync(keyFile)) {
+    if (process.platform !== 'win32') {
+      try {
+        const mode = fs.statSync(keyFile).mode & 0o777;
+        if ((mode & 0o077) !== 0) {
+          console.warn(`[vault] Keyfile ${keyFile} had open mode 0o${mode.toString(8)}; restricting to 0o600.`);
+          fs.chmodSync(keyFile, 0o600);
+        }
+      } catch {}
+    }
     return decodeKeyMaterial(fs.readFileSync(keyFile, 'utf8'));
   }
-  fs.mkdirSync(path.dirname(keyFile), { recursive: true });
+  fs.mkdirSync(path.dirname(keyFile), { recursive: true, mode: 0o700 });
   const generated = crypto.randomBytes(32);
   fs.writeFileSync(keyFile, generated.toString('hex') + '\n', { encoding: 'utf8', mode: 0o600 });
+  if (process.platform !== 'win32') {
+    try { fs.chmodSync(keyFile, 0o600); } catch {}
+  }
   return generated;
+}
+
+function deriveVaultKey(masterKey, salt) {
+  return Buffer.from(crypto.hkdfSync('sha256', masterKey, salt, Buffer.from('clipsmith-vault-v2', 'utf8'), 32));
 }
 
 export function encryptSecret(plaintext) {
   if (plaintext == null || plaintext === '') return null;
-  const key = resolveVaultMasterKey();
+  const masterKey = resolveVaultMasterKey();
+  const salt = crypto.randomBytes(16);
+  const key = deriveVaultKey(masterKey, salt);
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
   const encrypted = Buffer.concat([cipher.update(String(plaintext), 'utf8'), cipher.final()]);
   const tag = cipher.getAuthTag();
-  return `v1:${iv.toString('hex')}:${tag.toString('hex')}:${encrypted.toString('hex')}`;
+  return `v2:${salt.toString('hex')}:${iv.toString('hex')}:${tag.toString('hex')}:${encrypted.toString('hex')}`;
 }
 
 export function decryptSecret(envelope) {
   if (!envelope) return null;
   const parts = String(envelope).split(':');
-  if (parts.length !== 4 || parts[0] !== 'v1') {
-    throw new Error('Invalid encrypted credential envelope format.');
+  const masterKey = resolveVaultMasterKey();
+  if (parts.length === 5 && parts[0] === 'v2') {
+    const key = deriveVaultKey(masterKey, Buffer.from(parts[1], 'hex'));
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(parts[2], 'hex'));
+    decipher.setAuthTag(Buffer.from(parts[3], 'hex'));
+    return Buffer.concat([decipher.update(Buffer.from(parts[4], 'hex')), decipher.final()]).toString('utf8');
   }
-  const key = resolveVaultMasterKey();
-  const iv = Buffer.from(parts[1], 'hex');
-  const tag = Buffer.from(parts[2], 'hex');
-  const ciphertext = Buffer.from(parts[3], 'hex');
-  const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
-  decipher.setAuthTag(tag);
-  return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
+  if (parts.length === 4 && parts[0] === 'v1') {
+    const decipher = crypto.createDecipheriv('aes-256-gcm', masterKey, Buffer.from(parts[1], 'hex'));
+    decipher.setAuthTag(Buffer.from(parts[2], 'hex'));
+    return Buffer.concat([decipher.update(Buffer.from(parts[3], 'hex')), decipher.final()]).toString('utf8');
+  }
+  throw new Error('Invalid encrypted credential envelope format.');
 }
 
 export function redactSecretText(raw) {
   return String(raw || '')
     .replace(/Bearer\s+[A-Za-z0-9._~+/-]+=*/gi, 'Bearer [REDACTED]')
-    .replace(/OAuth\s+[A-Za-z0-9._~+/-]+=*/gi, 'OAuth [REDACTED]')
+    .replace(/OAuth\s+[A-Za-z0-9._~+/-]{16,}=*/gi, 'OAuth [REDACTED]')
     .replace(/(access_token|refresh_token|client_secret|code_verifier|X-Amz-Signature|X-Amz-Security-Token|Signature)=([^&\s"']+)/gi, '$1=[REDACTED]')
     .replace(/(ya29\.[A-Za-z0-9_-]{10,}|EAAG[A-Za-z0-9_-]{10,}|IGAA[A-Za-z0-9_-]{10,}|act\.[A-Za-z0-9_.-]{10,})/g, '[TOKEN_REDACTED]');
 }

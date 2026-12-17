@@ -1,8 +1,8 @@
 import { getPublishTarget, updatePublishTarget } from '../db/repositories.js';
 
 const ACTIVE_STATES = new Set(['uploading', 'processing_remote', 'verifying']);
-export const CANCEL_REQUEST_CODE = 'CANCEL_REQUESTED';
-export const RECONCILIATION_REQUIRED_CODE = 'RECONCILIATION_REQUIRED';
+const CANCEL_REQUEST_CODE = 'CANCEL_REQUESTED';
+const RECONCILIATION_REQUIRED_CODE = 'RECONCILIATION_REQUIRED';
 
 export function isCancellationPending(target) {
   return target?.status === 'paused' && target.last_error_code === CANCEL_REQUEST_CODE;

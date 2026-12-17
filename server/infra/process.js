@@ -10,16 +10,27 @@ export {
   writeFileAtomicSync,
 } from './fs-ops.js';
 
-/** Best-effort immediate termination of a child process and its descendant subtree. */
-export function killProcessTree(child) {
+/** Best-effort graceful termination of a child tree, escalating to forced kill if still alive. */
+export function killProcessTree(child, { force = false, graceMs = 250 } = {}) {
   if (!child) return;
   const pid = Number(child.pid || 0);
-  try { child.kill('SIGKILL'); } catch {}
-  if (process.platform === 'win32' && pid > 0) {
-    try {
-      execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, () => {});
-    } catch {}
+  const forceKill = () => {
+    try { child.kill('SIGKILL'); } catch {}
+    if (process.platform === 'win32' && pid > 0) {
+      try { execFile('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true }, () => {}); } catch {}
+    }
+  };
+  if (force || graceMs <= 0) {
+    forceKill();
+    return;
   }
+  try { child.kill('SIGTERM'); } catch {}
+  if (process.platform === 'win32' && pid > 0) {
+    try { execFile('taskkill', ['/PID', String(pid), '/T'], { windowsHide: true }, () => {}); } catch {}
+  }
+  const timer = setTimeout(forceKill, graceMs);
+  timer.unref?.();
+  child.once?.('exit', () => clearTimeout(timer));
 }
 
 /**
@@ -51,7 +62,7 @@ export function runProcess(
     let totalTimer = null;
     let idleTimer = null;
 
-    const killChild = () => { try { child.kill('SIGKILL'); } catch {} };
+    const killChild = () => killProcessTree(child);
     const armIdle = () => {
       if (idleMs <= 0) return;
       if (idleTimer) clearTimeout(idleTimer);

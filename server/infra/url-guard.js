@@ -9,7 +9,7 @@ function parseIpv4(ip) {
   return nums;
 }
 
-export function isPrivateIpv4(ip) {
+function isPrivateIpv4(ip) {
   const nums = parseIpv4(ip);
   if (!nums) return false;
   const [a, b] = nums;
@@ -39,6 +39,32 @@ function ipv4FromMappedIpv6(ip) {
   return null;
 }
 
+function expandIpv6Hextets(ip) {
+  const raw = String(ip || '').toLowerCase();
+  if (!raw.includes(':')) return null;
+  let headStr = raw;
+  let v4Hextets = [];
+  if (raw.includes('.')) {
+    const lastColon = raw.lastIndexOf(':');
+    const v4 = parseIpv4(raw.slice(lastColon + 1));
+    if (!v4) return null;
+    v4Hextets = [((v4[0] << 8) | v4[1]) >>> 0, ((v4[2] << 8) | v4[3]) >>> 0];
+    headStr = raw.slice(0, lastColon);
+    if (headStr.endsWith(':')) headStr += '::';
+    headStr = headStr.replace(/:{3,}$/, '::');
+  }
+  const halves = headStr.split('::');
+  if (halves.length > 2) return null;
+  const parsePart = p => (p ? p.split(':').filter(Boolean).map(h => parseInt(h, 16)) : []);
+  const left = parsePart(halves[0]);
+  const right = halves.length === 2 ? parsePart(halves[1]) : [];
+  if (left.some(Number.isNaN) || right.some(Number.isNaN)) return null;
+  const used = left.length + right.length + v4Hextets.length;
+  const fill = halves.length === 2 ? 8 - used : 0;
+  if (fill < 0 || (halves.length === 1 && used !== 8)) return null;
+  return [...left, ...Array(fill).fill(0), ...right, ...v4Hextets];
+}
+
 export function isPrivateIp(ip) {
   const raw = String(ip || '').trim().toLowerCase().replace(/%.*$/, '');
   if (!raw) return false;
@@ -48,14 +74,28 @@ export function isPrivateIp(ip) {
   if (family === 4) return isPrivateIpv4(raw);
   if (family !== 6) return false;
 
-  if (raw === '::1' || raw === '::') return true; // loopback / unspecified
-  const firstHextet = raw.split(':')[0];
-  const first = firstHextet ? parseInt(firstHextet || '0', 16) : 0;
-  if ((first & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
-  if ((first & 0xfe00) === 0xfc00) return true; // fc00::/7 unique-local
-  if ((first & 0xff00) === 0xff00) return true; // ff00::/8 multicast
-  if (raw.startsWith('2001:db8:') || raw === '2001:db8::') return true; // documentation
-  if (raw.startsWith('100:') || raw === '100::') return true; // discard-only 100::/64 prefix area (conservative: first hextet 0x100)
+  if (raw === '::1' || raw === '::') return true;
+  const hextets = expandIpv6Hextets(raw);
+  if (hextets && hextets.length === 8) {
+    const [h0, h1, h2, h3, h4, h5, h6, h7] = hextets;
+    if ((h0 & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+    if ((h0 & 0xfe00) === 0xfc00) return true; // fc00::/7 unique-local
+    if ((h0 & 0xff00) === 0xff00) return true; // ff00::/8 multicast
+    if (h0 === 0x2001 && h1 === 0x0db8) return true; // 2001:db8::/32 documentation
+    if (h0 === 0x0100 && h1 === 0 && h2 === 0 && h3 === 0) return true; // 100::/64 discard
+    if (h0 === 0x2001 && h1 === 0x0000) return true; // 2001::/32 Teredo tunneling
+    if (h0 === 0x2002) { // 2002::/16 6to4 embedded IPv4
+      const v4 = `${(h1 >> 8) & 0xff}.${h1 & 0xff}.${(h2 >> 8) & 0xff}.${h2 & 0xff}`;
+      if (isPrivateIpv4(v4)) return true;
+    }
+    if ((h0 === 0x0064 && h1 === 0xff9b && h2 === 0 && h3 === 0 && h4 === 0 && h5 === 0)
+      || (h0 === 0 && h1 === 0 && h2 === 0 && h3 === 0 && h4 === 0xffff && h5 === 0)) {
+      const v4 = `${(h6 >> 8) & 0xff}.${h6 & 0xff}.${(h7 >> 8) & 0xff}.${h7 & 0xff}`;
+      return isPrivateIpv4(v4); // NAT64 64:ff9b::/96 or IPv4-translated ::ffff:0:0/96
+    }
+    if (h0 === 0x0064 && h1 === 0xff9b && h2 === 0x0001) return true; // 64:ff9b:1::/48 local-use NAT64
+    return false;
+  }
   return false;
 }
 

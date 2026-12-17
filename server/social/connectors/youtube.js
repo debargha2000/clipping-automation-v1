@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import { getConfig } from '../../config.js';
-import { ProviderHttpError, pickMetricCount, socialFetchJson } from '../http-client.js';
+import { ProviderHttpError, parseProviderErrorBody, pickMetricCount, socialFetchJson } from '../http-client.js';
 
 const CHUNK_BYTES = 8 * 1024 * 1024;
 
@@ -41,7 +41,8 @@ async function uploadResumableFile({ uploadUrl, clipPath, accessToken, isCancell
       }
       const txt = await res.text();
       if (!res.ok) {
-        throw new ProviderHttpError(txt || `YouTube chunk upload HTTP ${res.status}`, { status: res.status });
+        const parsed = parseProviderErrorBody(txt);
+        throw new ProviderHttpError(parsed.message || `YouTube chunk upload HTTP ${res.status}`, { status: res.status, providerCode: parsed.code });
       }
       onProgress?.(1);
       return JSON.parse(txt || '{}');
@@ -126,7 +127,8 @@ export const youtubeConnector = {
       });
       if (!initRes.ok) {
         const errTxt = await initRes.text().catch(() => '');
-        throw new ProviderHttpError(errTxt || `YouTube init HTTP ${initRes.status}`, { status: initRes.status });
+        const parsed = parseProviderErrorBody(errTxt);
+        throw new ProviderHttpError(parsed.message || `YouTube init HTTP ${initRes.status}`, { status: initRes.status, providerCode: parsed.code });
       }
       uploadUrl = initRes.headers.get('location');
       if (!uploadUrl) throw new Error('YouTube resumable init omitted Location header.');

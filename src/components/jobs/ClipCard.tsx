@@ -7,11 +7,13 @@ import {
   Loader2,
   RefreshCw,
   Save,
+  Sliders,
   ThumbsDown,
   ThumbsUp,
   Upload,
 } from 'lucide-react';
 import { areTrimBoundsDirty, clipStatusBadgeClass, type Clip } from '../../lib/api';
+import { useSwipeGesture } from '../../hooks/useSwipeGesture';
 import { ClipMediaPane } from './card/ClipMediaPane';
 import { ClipTrimControls } from './card/ClipTrimControls';
 
@@ -26,6 +28,7 @@ export function ClipCard({
   onReject,
   onRerender,
   onFeedback,
+  onStudio,
 }: {
   jobId: string;
   clip: Clip;
@@ -37,6 +40,7 @@ export function ClipCard({
   onReject: () => void;
   onRerender: (draft: { hook: string; caption: string; start_sec?: number; end_sec?: number }) => void;
   onFeedback: () => void;
+  onStudio?: () => void;
 }) {
   const [prevKey, setPrevKey] = useState(`${clip.hook}|${clip.caption}|${clip.start_sec}|${clip.end_sec}|${clip.framing_x ?? 'auto'}`);
   const [hook, setHook] = useState(clip.hook);
@@ -64,9 +68,13 @@ export function ClipCard({
   const triggerRender = () => onRerender({ hook, caption, start_sec: startSec, end_sec: endSec });
   const canRenderNow = clip.render_status === 'not_rendered' || clip.render_status === 'failed';
   const qualityWarnings = (clip.render_check?.qualityWarnings || []).filter(Boolean);
+  const swipeHandlers = useSwipeGesture({
+    onSwipeRight: () => onUpdate({ status: 'approved' }),
+    onSwipeLeft: onReject,
+  });
 
   return (
-    <div className={`card overflow-hidden flex flex-col ${selected ? 'ring-2 ring-[var(--color-accent)]' : ''}`}>
+    <div {...swipeHandlers} className={`card overflow-hidden flex flex-col ${selected ? 'ring-2 ring-[var(--color-accent)]' : ''}`}>
       <ClipMediaPane
         jobId={jobId}
         clip={clip}
@@ -203,6 +211,11 @@ export function ClipCard({
               <a className="btn btn-ghost text-xs py-1.5 px-2.5" href={`/api/clips/${clip.id}/subtitles`}>
                 <FileText size={13} /> SRT
               </a>
+              {onStudio && (
+                <button type="button" className="btn btn-ghost text-xs py-1.5 px-2.5" onClick={onStudio} title="Caption style, Brand Kit, B-Roll overlays, Voice-Over &amp; Comments">
+                  <Sliders size={13} /> Studio
+                </button>
+              )}
               {clip.render_status === 'rendered' ? (
                 <button
                   className="btn btn-ghost text-xs py-1.5 px-2.5 ml-auto"

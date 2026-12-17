@@ -2,10 +2,12 @@ import { getConfig } from '../config.js';
 import { resolveBinaries } from '../paths.js';
 import { resolveModelReasoningCaps } from './capabilities.js';
 import { chapterTargetCount, runChaptersPool } from './chapters.js';
+import { buildEpisodicClips } from './episodic.js';
 import { normalizeCandidates, selectClipsHeuristicFallback } from './heuristics.js';
 import { preflightHermesModel } from './preflight.js';
 import { getCachedHermesProbe, probeHermesCli } from './probe.js';
 import { critiqueCandidatesWithHermes } from './prompt.js';
+import { rerankCandidates } from './rerank.js';
 import { chunkTranscriptIntoChapters, computeClipWindowBounds } from './transcript.js';
 
 export async function selectClipsWithHermes({
@@ -20,6 +22,7 @@ export async function selectClipsWithHermes({
   targetCountOverride = null,
   discoveryModeOverride = null,
   reasoningOverride = null,
+  chapters: sourceChapters = [],
   checkpointPath = null,
   shouldAbort = null,
   onChild = null,
@@ -54,6 +57,18 @@ export async function selectClipsWithHermes({
   });
 
   const startedAt = Date.now();
+  if (discoveryMode === 'episodic') {
+    const epClips = buildEpisodicClips({ segments, chapters: sourceChapters, durationSec: dur, preset: job.preset, memory });
+    return {
+      clips: epClips,
+      mode: sourceChapters.length >= 2 ? 'episodic_chapters' : 'episodic_segments',
+      model: null,
+      promptSummary: `mode=episodic, chapters=${sourceChapters.length}, episodes=${epClips.length}, dur=${dur.toFixed(1)}s`,
+      rawResponse: null,
+      durationMs: Date.now() - startedAt,
+      error: null,
+    };
+  }
   const buildFallbackResult = (chapterList, promptSummary, error, durationMs = 0) => {
     const runningExcluded = [...excludedIntervals];
     const allRaw = [];
@@ -211,6 +226,10 @@ export async function selectClipsWithHermes({
       if (clips.length >= targetCount) break;
       clips.push(e);
     }
+  }
+
+  if (job?.rerank_enabled && clips.length > 1) {
+    clips = await rerankCandidates({ candidates: clips, targetCount, hermes, model: usedModel, reasoning: 'low', onChild }).catch(() => clips);
   }
 
   const durationMs = Date.now() - startedAt;

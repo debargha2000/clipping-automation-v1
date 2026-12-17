@@ -9,7 +9,7 @@ function safeJson(raw, fallback) {
   }
 }
 
-export function serializeSocialAccount(row) {
+function serializeSocialAccount(row) {
   if (!row) return null;
   return {
     id: row.id,
@@ -28,7 +28,7 @@ export function serializeSocialAccount(row) {
   };
 }
 
-export function serializeTemplate(row) {
+function serializeTemplate(row) {
   if (!row) return null;
   return {
     id: row.id,
@@ -46,7 +46,7 @@ export function serializeTemplate(row) {
   };
 }
 
-export function defaultPrivacyForPlatform(platform) {
+function defaultPrivacyForPlatform(platform) {
   if (platform === 'youtube') return 'unlisted';
   if (platform === 'tiktok') return 'SELF_ONLY';
   return 'private';
@@ -128,9 +128,9 @@ export function saveOAuthState(db, item) {
   const now = new Date().toISOString();
   db.prepare("DELETE FROM social_oauth_states WHERE expires_at < ?").run(now);
   db.prepare(`
-    INSERT INTO social_oauth_states (state, platform, code_verifier, redirect_uri, frontend_origin, created_at, expires_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-  `).run(item.state, item.platform, item.code_verifier || null, item.redirect_uri, item.frontend_origin, now, item.expires_at);
+    INSERT INTO social_oauth_states (state, platform, code_verifier, redirect_uri, frontend_origin, session_hash, created_at, expires_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(item.state, item.platform, item.code_verifier || null, item.redirect_uri, item.frontend_origin, item.session_hash || null, now, item.expires_at);
 }
 
 export function consumeOAuthState(db, state, platform) {

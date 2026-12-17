@@ -1,4 +1,6 @@
+import { applyEnterpriseSchema } from './enterprise-schema.js';
 import { applySocialSchema } from './social-schema.js';
+import { applyStudioSchema } from './studio-schema.js';
 
 export function applySchema(db) {
   db.exec(`
@@ -138,12 +140,38 @@ export function applySchema(db) {
       created_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS webhooks (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      url TEXT NOT NULL,
+      secret_enc TEXT NOT NULL DEFAULT '',
+      events_json TEXT NOT NULL DEFAULT '["*"]',
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS webhook_deliveries (
+      id TEXT PRIMARY KEY,
+      webhook_id TEXT NOT NULL REFERENCES webhooks(id) ON DELETE CASCADE,
+      event_type TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      attempt_num INTEGER NOT NULL DEFAULT 1,
+      status TEXT NOT NULL DEFAULT 'delivered' CHECK (status IN ('delivered', 'failed', 'dead_letter')),
+      http_status INTEGER,
+      error TEXT,
+      next_retry_at TEXT,
+      delivered_at TEXT,
+      created_at TEXT NOT NULL
+    );
+
     CREATE INDEX IF NOT EXISTS idx_stages_job ON pipeline_stages(job_id, position);
     CREATE INDEX IF NOT EXISTS idx_transcript_job ON transcript_segments(job_id, idx);
     CREATE INDEX IF NOT EXISTS idx_clips_job ON clips(job_id, score DESC);
     CREATE INDEX IF NOT EXISTS idx_feedback_created ON feedback(created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_hermes_runs_job ON hermes_runs(created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_hermes_snapshots_created ON hermes_weight_snapshots(created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_hook ON webhook_deliveries(webhook_id, created_at DESC);
   `);
 
   const ensureCol = (table, col, def) => {
@@ -186,4 +214,6 @@ export function applySchema(db) {
     CREATE INDEX IF NOT EXISTS idx_clips_batch ON clips(job_id, batch_index, score DESC);
   `);
   applySocialSchema(db);
+  applyStudioSchema(db);
+  applyEnterpriseSchema(db);
 }

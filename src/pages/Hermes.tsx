@@ -1,22 +1,38 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Loader2, RefreshCw, RotateCcw, Sparkles } from 'lucide-react';
+import { CreatorProfilePanel } from '../components/hermes/CreatorProfilePanel';
+import { HermesAbLeaderboardPanel } from '../components/hermes/HermesAbLeaderboardPanel';
 import { HermesFeedbackLog, HermesMemoryTable, HermesRunsList } from '../components/hermes/HermesPanels';
 import { LoadingCard, StatCard, StatusChip } from '../components/ui/Primitives';
 import { ErrorBanner, NoticeBanner } from '../components/ui/StatusBanner';
 import { usePolling } from '../hooks/usePolling';
-import { errMsg, fetchFeedback, fetchHermesData, rollbackHermesWeightsRequest, type Feedback, type HermesData } from '../lib/api';
+import {
+  errMsg, exportHermesWeightsRequest, fetchBenchmarkLeaderboard, fetchCreatorProfiles, fetchFeedback,
+  fetchHermesData, fetchHermesExperiments, importHermesWeightsRequest,
+  rollbackHermesWeightsRequest, runHermesExperimentRequest,
+  type BenchmarkRunRow, type CreatorProfile, type Feedback, type HermesData, type ScoringExperimentRow,
+} from '../lib/api';
 
 export default function Hermes() {
   const [data, setData] = useState<HermesData | null>(null);
   const [feedback, setFeedback] = useState<Feedback[] | null>(null);
+  const [experiments, setExperiments] = useState<ScoringExperimentRow[]>([]);
+  const [runs, setRuns] = useState<BenchmarkRunRow[]>([]);
+  const [profiles, setProfiles] = useState<CreatorProfile[]>([]);
+  const [expBusy, setExpBusy] = useState(false);
   const [rollingBackId, setRollingBackId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
   const load = useCallback(async (forceRefresh = false) => {
-    const [h, f] = await Promise.allSettled([fetchHermesData(forceRefresh), fetchFeedback()]);
+    const [h, f, e, l, cp] = await Promise.allSettled([
+      fetchHermesData(forceRefresh), fetchFeedback(), fetchHermesExperiments(), fetchBenchmarkLeaderboard(), fetchCreatorProfiles(),
+    ]);
     if (h.status === 'fulfilled') setData(h.value);
     if (f.status === 'fulfilled') setFeedback(f.value);
+    if (e.status === 'fulfilled') setExperiments(e.value.experiments);
+    if (l.status === 'fulfilled') setRuns(l.value.runs);
+    if (cp.status === 'fulfilled') setProfiles(cp.value.profiles || []);
     if (h.status === 'rejected') setErr(errMsg(h.reason));
     else if (f.status === 'rejected') setErr(`Feedback log failed to load: ${errMsg(f.reason)}`);
     else setErr(null);
@@ -116,6 +132,33 @@ export default function Hermes() {
         </section>
       )}
       <HermesFeedbackLog feedback={feedback || []} />
+      <CreatorProfilePanel profiles={profiles} />
+      <HermesAbLeaderboardPanel
+        experiments={experiments}
+        runs={runs}
+        busy={expBusy}
+        onRunExperiment={() => {
+          setExpBusy(true);
+          void runHermesExperimentRequest().then(() => { setNotice('Completed A/B calibration run.'); return load(); })
+            .catch(e => setErr(errMsg(e))).finally(() => setExpBusy(false));
+        }}
+        onExportWeights={() => {
+          void exportHermesWeightsRequest().then(json => {
+            const blob = new Blob([JSON.stringify(json, null, 2)], { type: 'application/json' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = 'clipsmith-weights.json';
+            a.click();
+          }).catch(e => setErr(errMsg(e)));
+        }}
+        onImportWeightsJson={raw => {
+          try {
+            const parsed = JSON.parse(raw);
+            void importHermesWeightsRequest(parsed).then(r => { setNotice(`Imported ${r.updated} weights (snapshot saved).`); return load(); })
+              .catch(e => setErr(errMsg(e)));
+          } catch (e) { setErr(errMsg(e)); }
+        }}
+      />
 
       <section>
         <div className="card p-5 flex items-start gap-3">

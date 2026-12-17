@@ -30,6 +30,8 @@ def _pick_cuda_batch_size(model_name: str) -> int:
     if override.isdigit():
         return max(0, min(24, int(override)))
     small = (model_name or "base").strip() in {"tiny", "tiny.en", "base", "base.en", "small", "small.en"}
+    max_vram_env = os.environ.get("WHISPER_MAX_VRAM_MB", "").strip()
+    max_vram = int(max_vram_env) if max_vram_env.isdigit() and int(max_vram_env) > 0 else 0
     try:
         res = subprocess.run(
             ["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
@@ -38,6 +40,8 @@ def _pick_cuda_batch_size(model_name: str) -> int:
         free_mb = int(res.stdout.strip().splitlines()[0]) if res.returncode == 0 and res.stdout.strip() else 0
     except Exception:
         free_mb = 0
+    if max_vram > 0:
+        free_mb = min(free_mb or max_vram, max_vram)
     if small and free_mb >= 2800:
         return 12
     if free_mb >= 2000:

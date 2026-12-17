@@ -1,29 +1,53 @@
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { getConfig } from '../../config.js';
 import { withTransaction } from '../../db/connection.js';
-import { getHealthCounts, listFeedbackEntries, updateClipRenderState } from '../../db/repositories.js';
-import { probeHermesCli } from '../../hermes/cli.js';
+import { listFeedbackEntries, updateClipRenderState } from '../../db/repositories.js';
 import { recordClipFeedbackAndLearn } from '../../hermes/memory.js';
 import { createDataBackup, validateBackupDir } from '../../infra/backup.js';
 import { assertWithinDataQuota } from '../../infra/storage-guard.js';
-import { isPathInside, removeFileSafeSync } from '../../infra/process.js';
-import { resolveBinaries } from '../../paths.js';
-import { probeWhisperRuntime } from '../../pipeline/media.js';
+import { isPathInside } from '../../infra/process.js';
+import { runHealthChecks } from '../../infra/health.js';
 import { parseClipArtifactFilename } from '../../pipeline/reconcile-fs.js';
 import { verifyStoredChecksum } from '../../pipeline/rendered-output-check.js';
-import { getSystemResourcesOverview } from '../../pipeline/resources.js';
-import { ALLOWED_UPLOAD_EXTS } from '../constants.js';
-import { BadRequestError, ForbiddenError, PayloadTooLargeError } from '../errors.js';
-import { readJsonBody, safeSlug, sendJson, serveVideoFile } from '../io.js';
+import { BadRequestError, ForbiddenError } from '../errors.js';
+import { readJsonBody, sendJson, serveVideoFile } from '../io.js';
+import { streamVerifiedUpload } from '../upload-guard.js';
 import { requireClip, requireJobBundle } from '../validators.js';
 
-// Positive /media integrity verdicts, keyed `${filePath}|${mtimeMs}|${size}`, so HTTP range
-// requests do not re-hash the file on every request. Only positive verdicts are cached;
-// failed verdicts re-check every time (the file may have been re-rendered).
+// Bounded LRU of positive /media integrity verdicts + singleflight promise dedupe for concurrent Range requests.
 const MEDIA_INTEGRITY_OK = new Map();
+const MEDIA_INTEGRITY_INFLIGHT = new Map();
 const MEDIA_INTEGRITY_CACHE_LIMIT = 512;
+
+function cacheMediaIntegrityOk(key) {
+  if (MEDIA_INTEGRITY_OK.has(key)) MEDIA_INTEGRITY_OK.delete(key);
+  MEDIA_INTEGRITY_OK.set(key, true);
+  while (MEDIA_INTEGRITY_OK.size > MEDIA_INTEGRITY_CACHE_LIMIT) {
+    const oldest = MEDIA_INTEGRITY_OK.keys().next().value;
+    if (oldest === undefined) break;
+    MEDIA_INTEGRITY_OK.delete(oldest);
+  }
+}
+
+async function verifyClipIntegrityDeduped(clipRow, cacheKey) {
+  if (cacheKey && MEDIA_INTEGRITY_OK.has(cacheKey)) {
+    cacheMediaIntegrityOk(cacheKey);
+    return { ok: true };
+  }
+  const flightKey = cacheKey || clipRow.id;
+  if (MEDIA_INTEGRITY_INFLIGHT.has(flightKey)) {
+    return MEDIA_INTEGRITY_INFLIGHT.get(flightKey);
+  }
+  const p = verifyStoredChecksum(clipRow)
+    .then(res => {
+      if (res.ok && cacheKey) cacheMediaIntegrityOk(cacheKey);
+      return res;
+    })
+    .finally(() => MEDIA_INTEGRITY_INFLIGHT.delete(flightKey));
+  MEDIA_INTEGRITY_INFLIGHT.set(flightKey, p);
+  return p;
+}
 
 function parseMetric(value, field, { min, max, integer = false }) {
   if (value == null || value === '') return null;
@@ -36,18 +60,9 @@ function parseMetric(value, field, { min, max, integer = false }) {
 
 export async function handleSystemRoutes({ req, res, pathname, db, dirs }) {
   if (pathname === '/api/health' && req.method === 'GET') {
-    const bins = resolveBinaries();
-    const [cli, whisper] = await Promise.all([probeHermesCli(), probeWhisperRuntime()]);
-    const resources = await getSystemResourcesOverview({ whisperCuda: Boolean(whisper?.cuda) });
-    sendJson(res, 200, {
-      ok: true,
-      storage: 'sqlite',
-      binaries: { ffmpeg: Boolean(bins.ffmpeg), ffprobe: Boolean(bins.ffprobe), ytdlp: Boolean(bins.ytdlp), python: Boolean(bins.python), hermes: Boolean(bins.hermes) },
-      hermes: cli,
-      whisper,
-      resources,
-      counts: getHealthCounts(db),
-    });
+    const health = await runHealthChecks({ db });
+    const statusCode = health.status === 'unhealthy' ? 503 : 200;
+    sendJson(res, statusCode, health);
     return true;
   }
 
@@ -57,51 +72,8 @@ export async function handleSystemRoutes({ req, res, pathname, db, dirs }) {
     } catch (err) {
       throw new BadRequestError(err.message);
     }
-    const maxBytes = getConfig().server.maxUploadBytes;
-    let rawName = String(req.headers['x-filename'] || 'video.mp4');
-    try { rawName = decodeURIComponent(rawName); } catch {}
-    const ext = (path.extname(rawName) || '.mp4').toLowerCase();
-    if (!ALLOWED_UPLOAD_EXTS.has(ext)) {
-      throw new BadRequestError(`Unsupported video file type "${ext || '(none)'}". Allowed: ${[...ALLOWED_UPLOAD_EXTS].join(', ')}`);
-    }
-    const safeBase = safeSlug(path.basename(rawName, path.extname(rawName)), 'upload');
-    const destPath = path.join(dirs.uploadsDir, `${crypto.randomUUID().slice(0, 8)}_${safeBase}${ext}`);
-
-    let bytes = 0;
-    let tooLarge = false;
-    const rejectTooLarge = () => {
-      removeFileSafeSync(destPath);
-      throw new PayloadTooLargeError(`Upload exceeds the ${(maxBytes / (1024 * 1024)).toFixed(0)} MB limit. Raise CLIPSMITH_MAX_UPLOAD_BYTES to upload larger files.`);
-    };
-    try {
-      await new Promise((resolve, reject) => {
-        const out = fs.createWriteStream(destPath);
-        let settled = false;
-        const fail = err => { if (!settled) { settled = true; reject(err); } };
-        req.on('data', chunk => {
-          bytes += chunk.length;
-          if (bytes > maxBytes) tooLarge = true;
-          if (!tooLarge) out.write(chunk);
-        });
-        req.on('end', () => out.end());
-        out.on('finish', () => { if (!settled) { settled = true; resolve(bytes); } });
-        out.on('error', fail);
-        req.on('error', fail);
-        req.on('aborted', () => fail(new Error('Upload aborted by client')));
-      });
-    } catch (err) {
-      if (tooLarge) rejectTooLarge();
-      removeFileSafeSync(destPath);
-      throw new BadRequestError(err?.message || 'Upload failed');
-    }
-    if (tooLarge) rejectTooLarge();
-
-    const stat = fs.statSync(destPath);
-    if (stat.size === 0) {
-      removeFileSafeSync(destPath);
-      throw new BadRequestError('Uploaded file was empty');
-    }
-    sendJson(res, 201, { file_path: destPath, filename: path.basename(rawName), size: stat.size });
+    const uploaded = await streamVerifiedUpload(req, dirs.uploadsDir);
+    sendJson(res, 201, { file_path: uploaded.filePath, filename: uploaded.filename, size: uploaded.size });
     return true;
   }
 
@@ -207,17 +179,11 @@ export async function handleSystemRoutes({ req, res, pathname, db, dirs }) {
         let stat = null;
         try { stat = fs.statSync(target); } catch {}
         const cacheKey = stat ? `${target}|${stat.mtimeMs}|${stat.size}` : null;
-        if (!cacheKey || !MEDIA_INTEGRITY_OK.get(cacheKey)) {
-          const integrity = await verifyStoredChecksum(clipRow);
-          if (!integrity.ok) {
-            updateClipRenderState(db, clipRow.id, { render_status: 'not_rendered', render_path: null, render_url: null, error_message: null });
-            sendJson(res, 409, { error: 'Rendered output failed integrity check; re-render required.' });
-            return true;
-          }
-          if (cacheKey) {
-            if (MEDIA_INTEGRITY_OK.size > MEDIA_INTEGRITY_CACHE_LIMIT) MEDIA_INTEGRITY_OK.clear();
-            MEDIA_INTEGRITY_OK.set(cacheKey, true);
-          }
+        const integrity = await verifyClipIntegrityDeduped(clipRow, cacheKey);
+        if (!integrity.ok) {
+          updateClipRenderState(db, clipRow.id, { render_status: 'not_rendered', render_path: null, render_url: null, error_message: null });
+          sendJson(res, 409, { error: 'Rendered output failed integrity check; re-render required.' });
+          return true;
         }
       }
     }

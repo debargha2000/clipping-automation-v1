@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { benchmarkTranscription, benchmarkTranscriptionCases } from './benchmark-tx.mjs';
 import { benchmarkCalibration, benchmarkRender, benchmarkScoring, benchmarkScoringCases } from './benchmark-scoring.mjs';
+import { benchmarkFraming } from './benchmark-framing.mjs';
 
 function parseArgs(argv) {
   const args = { only: null, out: null, casesDir: null, job: null };
@@ -39,6 +40,7 @@ async function main() {
         else if (section === 'transcription-cases') report.sections['transcription-cases'] = await benchmarkTranscriptionCases({ tmpDir, casesDir: args.casesDir });
         else if (section === 'scoring') report.sections.scoring = benchmarkScoring();
         else if (section === 'scoring-cases') report.sections['scoring-cases'] = benchmarkScoringCases({ casesDir: args.casesDir });
+        else if (section === 'framing') report.sections.framing = benchmarkFraming({ casesDir: args.casesDir });
         else if (section === 'calibration') report.sections.calibration = benchmarkCalibration({ jobId: args.job });
         else if (section === 'render') report.sections.render = await benchmarkRender({ tmpDir });
         else report.sections[section] = { skipped: true, reason: `unknown benchmark section "${section}"` };

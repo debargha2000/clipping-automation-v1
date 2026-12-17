@@ -1,4 +1,4 @@
-export function medianAndMad(values) {
+function medianAndMad(values) {
   if (!values || values.length === 0) return { med: 0, scale: 1 };
   const sorted = [...values].sort((a, b) => a - b);
   const med = sorted[Math.floor(sorted.length / 2)];

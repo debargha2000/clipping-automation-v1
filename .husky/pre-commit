@@ -1,0 +1,7 @@
+#!/usr/bin/env sh
+echo "Checking TypeScript, ESLint, Python syntax, module size, and unit tests..."
+npx tsc -b || exit 1
+npm run lint || exit 1
+node --test tests/unit/config-errors.test.js || exit 1
+python -m py_compile scripts/*.py || exit 1
+npm test || exit 1

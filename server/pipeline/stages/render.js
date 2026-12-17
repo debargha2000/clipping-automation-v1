@@ -62,6 +62,8 @@ export async function executeRenderStage({ db, jobId, jobDir, act, registerChild
           durationSec: Math.max(1, Number(clip.end_sec) - Math.max(0, Number(clip.start_sec))),
           videoWidth: latestJob.video_width,
           videoHeight: latestJob.video_height,
+          jobDir,
+          clipId: clip.id,
           onChild: registerChild,
         });
       cropPlans.set(clip.id, cp);

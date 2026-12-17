@@ -20,6 +20,9 @@ function formatSrtTime(seconds) {
   return `${pad2(h)}:${pad2(m)}:${pad2(sec)},${String(ms).padStart(3, '0')}`;
 }
 
+export const VALID_SUBTITLE_STYLES = ['karaoke', 'bold', 'clean', 'pop', 'glow', 'box', 'highlight', 'animated'];
+const SPEAKER_TINTS = { SPEAKER_00: '&H00FFFFFF', SPEAKER_01: '&H00FFE66D', SPEAKER_02: '&H00FF9EBB', SPEAKER_03: '&H008EF6FF' };
+
 function escapeAssText(text) {
   return String(text || '')
     .replace(/\\/g, '\\\\')
@@ -38,6 +41,7 @@ export function buildClipCaptionCues({ segments, clipStart, clipEnd }) {
   const allWords = [];
   for (const seg of segments || []) {
     const words = Array.isArray(seg.words) ? seg.words : [];
+    const speaker = seg.speaker || null;
     for (const w of words) {
       const ws = Number(w.start);
       const we = Number(w.end);
@@ -46,6 +50,7 @@ export function buildClipCaptionCues({ segments, clipStart, clipEnd }) {
           start: Math.max(0, ws - startBound),
           end: Math.min(dur, Math.max(0.05, we - startBound)),
           word: String(w.word || '').trim(),
+          speaker,
         });
       }
     }
@@ -58,9 +63,12 @@ export function buildClipCaptionCues({ segments, clipStart, clipEnd }) {
       cues.push({
         start: chunk[0].start,
         end: Math.max(chunk[0].start + 0.35, chunk[chunk.length - 1].end),
+        speaker: chunk[0].speaker || null,
         text: chunk.map(x => x.word).join(' '),
         words: chunk.map(x => ({
           word: x.word,
+          startSec: Number(x.start.toFixed(3)),
+          endSec: Number(x.end.toFixed(3)),
           durCs: Math.max(6, Math.round((x.end - x.start) * 100)),
         })),
       });
@@ -91,7 +99,7 @@ export function buildClipCaptionCues({ segments, clipStart, clipEnd }) {
     const relEnd = Math.min(dur, Math.max(relStart + 0.4, se - startBound));
     const txt = String(seg.text || '').trim();
     if (txt) {
-      cues.push({ start: relStart, end: relEnd, text: txt, words: [] });
+      cues.push({ start: relStart, end: relEnd, speaker: seg.speaker || null, text: txt, words: [] });
     }
   }
   return cues;
@@ -103,14 +111,22 @@ export function buildAssContent({
   clipDuration,
   subtitleStyle = 'karaoke',
   showHookBanner = true,
+  brandKit = null,
+  safeAreaMarginV = null,
 }) {
   const dur = Math.max(1, Number(clipDuration) || 10);
-  const style = ['karaoke', 'bold', 'clean'].includes(subtitleStyle) ? subtitleStyle : 'karaoke';
+  const style = VALID_SUBTITLE_STYLES.includes(subtitleStyle) ? subtitleStyle : 'karaoke';
   const captionSize = style === 'clean' ? 54 : 62;
-  // In karaoke mode, PrimaryColour highlights active spoken words in mint green (#C6FF3D -> &H003DFFC6)
-  // while SecondaryColour keeps upcoming words white (&H00FFFFFF).
-  const captionPrimary = style === 'karaoke' ? '&H003DFFC6' : '&H00FFFFFF';
-  const captionSecondary = '&H00FFFFFF';
+  const fontName = String(brandKit?.font_name || 'Arial').replace(/[,\r\n]/g, '') || 'Arial';
+  const brandPrimary = brandKit?.primary_color || '&H003DFFC6';
+  const brandSecondary = brandKit?.secondary_color || '&H00FFFFFF';
+  const captionPrimary = ['karaoke', 'highlight'].includes(style) ? brandPrimary : brandSecondary;
+  const borderStyle = style === 'box' ? 3 : 1;
+  const outlinePx = style === 'glow' ? 7 : style === 'box' ? 14 : 4;
+  const outlineCol = style === 'glow' ? '&H00FFE66D' : '&H00000000';
+  const backCol = style === 'box' ? '&HB8000000' : '&H99000000';
+
+  const captionMarginV = Number(safeAreaMarginV) > 0 ? Math.round(Number(safeAreaMarginV)) : 265;
 
   const header = `[Script Info]
 Title: ClipSmith Vertical Captions
@@ -122,13 +138,14 @@ PlayResY: 1920
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Caption,Arial,${captionSize},${captionPrimary},${captionSecondary},&H00000000,&H99000000,-1,0,0,0,100,100,0,0,1,4,2,2,72,72,265,1
-Style: Hook,Arial,54,&H003DFFC6,&H00FFFFFF,&H00000000,&HB00A0B0D,-1,0,0,0,100,100,0,0,3,14,0,8,72,72,165,1
+Style: Caption,${fontName},${captionSize},${captionPrimary},${brandSecondary},${outlineCol},${backCol},-1,0,0,0,100,100,0,0,${borderStyle},${outlinePx},2,2,72,72,${captionMarginV},1
+Style: Hook,${fontName},54,${brandPrimary},${brandSecondary},&H00000000,&HB00A0B0D,-1,0,0,0,100,100,0,0,3,14,0,8,72,72,165,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text`;
 
   const lines = [header];
+  const multiSpeaker = new Set((cues || []).map(c => c.speaker).filter(Boolean)).size > 1;
 
   const cleanHook = escapeAssText(hook);
   if (showHookBanner && style !== 'clean' && cleanHook) {
@@ -139,15 +156,25 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text`
   for (const cue of cues) {
     let body = '';
     if (style === 'karaoke' && Array.isArray(cue.words) && cue.words.length > 0) {
-      body = cue.words
-        .map(w => `{\\kf${Math.max(5, Math.round(Number(w.durCs) || 20))}}${escapeAssText(w.word)}`)
-        .join(' ')
-        .trim();
+      body = cue.words.map(w => `{\\kf${Math.max(5, Math.round(Number(w.durCs) || 20))}}${escapeAssText(w.word)}`).join(' ').trim();
+    } else if (style === 'highlight' && Array.isArray(cue.words) && cue.words.length > 0) {
+      body = cue.words.map(w => {
+        const sMs = Math.max(0, Math.round(((w.startSec ?? cue.start) - cue.start) * 1000));
+        const eMs = Math.max(sMs + 50, Math.round(((w.endSec ?? cue.end) - cue.start) * 1000));
+        return `{\\1c${brandSecondary}\\t(${sMs},${sMs + 30},\\1c${brandPrimary})\\t(${eMs},${eMs + 40},\\1c${brandSecondary})}${escapeAssText(w.word)}`;
+      }).join(' ').trim();
     } else {
       body = escapeAssText(cue.text);
     }
     if (!body) continue;
-    lines.push(`Dialogue: 0,${formatAssTime(cue.start)},${formatAssTime(cue.end)},Caption,,0,0,0,,${body}`);
+    const spkPrefix = multiSpeaker && cue.speaker && SPEAKER_TINTS[cue.speaker] && !['karaoke', 'highlight'].includes(style)
+      ? `{\\1c${SPEAKER_TINTS[cue.speaker]}}` : '';
+    const anim = (style === 'pop' || style === 'animated')
+      ? '{\\fscx86\\fscy86\\t(0,75,\\fscx112\\fscy112)\\t(75,165,\\fscx100\\fscy100)}'
+      : style === 'glow'
+        ? '{\\blur4\\fad(60,80)}'
+        : '';
+    lines.push(`Dialogue: 0,${formatAssTime(cue.start)},${formatAssTime(cue.end)},Caption,${cue.speaker || ''},0,0,0,,${anim}${spkPrefix}${body}`);
   }
 
   return lines.join('\n') + '\n';

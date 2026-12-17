@@ -147,6 +147,8 @@ export function createRenderCoordinator({ db, dirs }) {
               durationSec: Math.max(1, Number(c.end_sec) - Math.max(0, Number(c.start_sec))),
               videoWidth: job.video_width,
               videoHeight: job.video_height,
+              jobDir: path.join(dirs.jobsDir, job.id),
+              clipId: c.id,
             }));
           });
         }

@@ -18,7 +18,6 @@ import {
   upsertSocialAccount,
 } from '../../server/db.js';
 import { dedupeRankedWindows } from '../../server/hermes/transcript.js';
-import { summarizeScoringByGroup } from '../../server/infra/scoring-benchmark.js';
 import { pruneStaleTempFiles } from '../../server/infra/storage-guard.js';
 import { recoverInterruptedJobs } from '../../server/pipeline/queue.js';
 import { executePublishTarget } from '../../server/social/queue.js';
@@ -140,14 +139,6 @@ test('Phase 3: custom vocabulary/language provenance, semantic duplicate suppres
     ], { count: 2, minGap: 6, allowNearDuplicates: false, durationSec: 120 });
     assert.equal(deduped.length, 2);
     assert.equal(deduped[1].start_sec, 80);
-
-    // Benchmark grouping by preset and language
-    const summary = summarizeScoringByGroup([
-      { preset: 'gaming', language: 'en', selection: { precision: 0.8, recall: 0.6, f1: 0.68 } },
-      { preset: 'podcast', language: 'hi', selection: { precision: 1.0, recall: 0.5, f1: 0.66 } },
-    ], 'language');
-    assert.equal(summary.length, 2);
-    assert.equal(summary.find(s => s.language === 'hi').meanPrecision, 1);
   });
 });
 

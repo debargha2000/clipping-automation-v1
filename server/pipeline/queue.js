@@ -203,6 +203,10 @@ export async function verifyRecoveredRenderedOutputs(db, { concurrency = 4 } = {
   return { checked: rows.length, verified, demoted, backfilled };
 }
 
+export function getQueueDepth() {
+  return { active: ACTIVE.size, waiting: WAIT_QUEUE.length, activeRenders: _activeRenderCount };
+}
+
 export function enqueueJob(db, jobId, { fromStage = null, resume = false } = {}) {
   if (isJobActive(jobId)) return false;
   WAIT_QUEUE.push({ jobId, fromStage, resume: Boolean(resume) });

@@ -1,11 +1,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { getConfig } from '../../config.js';
+import { emitDomainEvent } from '../../infra/events.js';
+import { runPluginHook } from '../../plugins/manager.js';
+import { renderHyperframesOverlay } from '../../../scripts/render-hyperframes.mjs';
 import { getJobBundle } from '../../db/repositories.js';
 import { computeFileSha256 } from '../../infra/fs-cache.js';
 import { promoteRenderedFile, removeFileDeferred } from '../../infra/process.js';
-import { prepareClipSubtitles, renderSingleClip } from '../media.js';
+import { getDataDirs } from '../../paths.js';
+import { resolveActiveBrandKit } from '../brand-kits.js';
+import { listClipOverlays } from '../broll.js';
+import { prepareClipSubtitles, probeMedia, renderSingleClip } from '../media.js';
 import { buildRenderCheckReport } from '../rendered-output-check.js';
 import { serializeRenderTask } from '../queue.js';
+import { getActiveVoiceoverForClip } from '../voiceover.js';
 
 export function resolveClipFraming(job, clip, cropPlan) {
   const value = clip?.framing_x == null ? null : Number(clip.framing_x);
@@ -34,25 +42,48 @@ export async function renderAndPromoteClip({
   abortCheck = null,
   logTag = 'render',
 }) {
+  const brandKit = job.brand_kit_id ? resolveActiveBrandKit(db, job.brand_kit_id) : null;
+  const segments = transcript || getJobBundle(db, job.id, { includeClips: false, includeRuns: false })?.transcript || [];
+  const baseFraming = resolveClipFraming(job, clip, cropPlan);
+  const effReframeMode = (clip?.framing_x == null && sourceMeta?.isVerticalLive && baseFraming.reframeMode !== 'passthrough')
+    ? 'passthrough'
+    : baseFraming.reframeMode;
   if (!clip.subtitle_path || !fs.existsSync(clip.subtitle_path)) {
-    const segments = transcript || getJobBundle(db, job.id, { includeClips: false, includeRuns: false })?.transcript || [];
     prepareClipSubtitles(db, job.id, [clip], segments, {
       jobsDir,
       subtitleStyle: job.subtitle_style || 'karaoke',
       showHookBanner: job.show_hook_banner !== false,
+      brandKit,
+      safeAreaMarginV: effReframeMode === 'passthrough' ? 350 : null,
     });
   }
+  const cS = Number(clip.start_sec) || 0;
+  const cE = Number(clip.end_sec) || 0;
+  const overlappingSegs = segments.filter(s => Number(s.end_sec) > cS && Number(s.start_sec) < cE);
+  const diarizedSpeakerCount = new Set(overlappingSegs.map(s => s.speaker).filter(Boolean)).size;
+
+  const jobDir = path.join(jobsDir || getDataDirs().jobsDir, job.id);
+  let animatedOverlayPath = null;
+  if (getConfig().hyperframes.enabled || (clip.subtitle_style || job.subtitle_style) === 'animated') {
+    const hfOut = path.join(jobDir, 'subs', `${clip.id}.hyperframes.webm`);
+    const hfRes = await renderHyperframesOverlay({ clip, outWebm: hfOut }).catch(() => null);
+    if (hfRes?.ok && hfRes.webmPath) animatedOverlayPath = hfRes.webmPath;
+  }
+  const introMeta = brandKit?.intro_path ? await probeMedia(brandKit.intro_path, { onChild }).catch(() => null) : null;
+  const outroMeta = brandKit?.outro_path ? await probeMedia(brandKit.outro_path, { onChild }).catch(() => null) : null;
+  const overlays = listClipOverlays(db, clip.id);
+  const voiceover = getActiveVoiceoverForClip(db, clip.id);
 
   fs.mkdirSync(clipsDir, { recursive: true });
   const outPath = path.join(clipsDir, `${clip.id}.mp4`);
   const tmpPath = path.join(clipsDir, `${clip.id}.${Date.now()}.tmp.mp4`);
   const prevPath = clip.render_path;
-  const framing = resolveClipFraming(job, clip, cropPlan);
+  const framing = { ...baseFraming, reframeMode: effReframeMode };
 
   try {
     const rendered = await renderSingleClip({
       sourcePath: job.source_path,
-      clip,
+      clip: { ...clip, diarizedSegments: overlappingSegs },
       outputPath: tmpPath,
       subtitlePath: clip.subtitle_path,
       videoWidth: job.video_width,
@@ -60,6 +91,14 @@ export async function renderAndPromoteClip({
       reframeMode: framing.reframeMode,
       cropPlan: framing.cropPlan,
       sourceMeta,
+      jobDir,
+      brandKit,
+      introMeta,
+      outroMeta,
+      overlays,
+      voiceover,
+      animatedOverlayPath,
+      diarizedSpeakerCount,
       acquireEncodeSlot: serializeRenderTask,
       onChild,
       onProgress,
@@ -95,6 +134,8 @@ export async function renderAndPromoteClip({
       void removeFileDeferred(prevPath);
     }
     const publicUrl = `/media/jobs/${job.id}/clips/${path.basename(finalPath)}?v=${Date.now()}`;
+    await runPluginHook('post_render', { jobId: job.id, clipId: clip.id, finalPath, renderCheck, checksum });
+    emitDomainEvent('clip:rendered', { job_id: job.id, clip_id: clip.id, path: finalPath, url: publicUrl, checksum });
     return { aborted: false, finalPath, publicUrl, renderCheck, checksum };
   } catch (err) {
     void removeFileDeferred(tmpPath);

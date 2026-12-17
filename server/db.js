@@ -27,7 +27,6 @@ export {
   listFeedbackEntries,
   listHermesMemory,
   listJobs,
-  listWeightSnapshots,
   nextBatchIndex,
   recordHermesRun,
   replaceClips,

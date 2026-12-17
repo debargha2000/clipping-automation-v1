@@ -22,7 +22,6 @@ export {
   insertFeedbackRow,
   listFeedbackEntries,
   listHermesMemory,
-  listWeightSnapshots,
   recordHermesRun,
   saveWeightSnapshot,
 } from './repos/hermes.js';

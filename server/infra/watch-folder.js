@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-export const WATCH_VIDEO_EXTENSIONS = new Set(['.mp4', '.mov', '.mkv', '.webm', '.m4a', '.avi', '.ts', '.mts', '.m2ts']);
+const WATCH_VIDEO_EXTENSIONS = new Set(['.mp4', '.mov', '.mkv', '.webm', '.m4a', '.avi', '.ts', '.mts', '.m2ts']);
 
 export function scanWatchEntries(dir, { extensions = WATCH_VIDEO_EXTENSIONS } = {}) {
   const resolvedDir = path.resolve(dir);
